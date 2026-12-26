@@ -41,7 +41,7 @@ Nach der Installation:
 
 ## Funktionen
 
-- **Weltkarte** (gebündeltes Natural Earth 1:110 Mio., dunkler Strategiekarten-Look, SVG ohne externe Kacheln): Länder anklicken, Hover-Tooltip, ausgewähltes Land orange hervorgehoben, Hauptstadt-Marker auf der Länderseite. 250 Länder im Such- und A-Z-Katalog.
+- **Weltkarte** (gebündeltes Natural Earth 1:110 Mio., dunkler Strategiekarten-Look, SVG ohne externe Kacheln): Länder anklicken, Hover-Tooltip, ausgewähltes Land orange hervorgehoben, Hauptstadt-Marker auf der Länderseite. 250 Länder im Such- und A-Z-Katalog. Die 75 kleinen Insel- und Mikrostaaten ohne 110-m-Fläche (z. B. Malta, Singapur, Andorra) sind als anklickbare Punkte an ihrer Landesmitte dargestellt.
 - **Länderseite** mit sechs Modulen:
   - **Steckbrief** – Name, Hauptstadt, Region, Bevölkerung (live aus der Weltbank, sonst Snapshot), Fläche, Währung, Sprachen, Zeitzonen, Telefonvorwahl, Linksverkehr, UN-Mitglied, Kartenlinks (REST-Countries-Snapshot).
   - **Wirtschaft** – BIP, BIP-Wachstum, BIP pro Kopf, Inflation, Arbeitslosigkeit, Bevölkerung (World Bank, 16 Jahre), SVG-Chart der BIP-Entwicklung, Wechselkurse (Frankfurter/EZB).
@@ -52,8 +52,8 @@ Nach der Installation:
 - **Startseite** mit Live-Schlagzeilen, Erdbeben 24 h, allen Ländern nach Region.
 - **Zwei Sprachen** (Deutsch/Englisch) inkl. lokalisierter Ländernamen, Regionen, Währungen, Sprachen und Wetterbeschreibungen.
 - **PWA**: Manifest, Icons 192/512/maskable + Apple-Touch-Icon, Service Worker (App-Shell precache, API network-first mit Cache-Fallback), „App installieren“-Button wenn der Browser den Prompt anbietet.
-- **Offline (teilweise)**: Startseite und zuletzt besuchte Länder bleiben über den Service Worker als **letzter Stand** lesbar; nicht geladene Länder zeigen eine klare Meldung statt einer weißen Seite.
-- **Server-Cache** (SQLite, `WELTATLAS_DATA_DIR`): Weltbank 24 h, Wikipedia 7 Tage, Wetter 30 min, Erdbeben 10 min, Nachrichten 15 min, Wechselkurse 6 h. Fällt eine Quelle aus, wird der letzte bekannte Stand als „stale“ ausgeliefert; ohne Cache bleibt nur das Modul „error“ und der Rest der Seite funktioniert weiter.
+- **Offline (teilweise)**: Startseite und zuletzt besuchte Länder bleiben über den Service Worker als **letzter Stand** lesbar; nicht geladene Länder zeigen eine klare Meldung statt einer weißen Seite. Länderliste und Quellen-Seite werden in beiden Sprachen vorgehalten, damit Suche/Katalog auch offline nach einem Sprachwechsel funktionieren.
+- **Server-Cache** (SQLite, `WELTATLAS_DATA_DIR`): Weltbank 24 h, Wikipedia 7 Tage, Wetter 30 min, Erdbeben 10 min, Nachrichten 15 min, Wechselkurse 6 h. Fällt eine Quelle aus, wird der letzte bekannte Stand als „stale“ ausgeliefert; ohne Cache bleibt nur das Modul „error“ und der Rest der Seite funktioniert weiter. Nach einem Fehlschlag wird dieselbe Quelle 20 s lang nicht erneut angefragt (Fail-Fast-Backoff) – auch bei Stale-Antworten wird die tote API nicht bei jedem Aufruf erneut belastet.
 - **Kein Login, keine Cookies, kein Tracking**; die Sprache liegt nur im `localStorage`. Der Browser spricht ausschließlich mit dem eigenen Server.
 
 **Bewusste Grenzen:** Die Originalseite hat zusätzlich Beziehungs-, Konflikt-, Handels-, Flug-, Cyber- und Marktmodule sowie Städte- und Paar-Seiten. Diese sind hier **nicht** enthalten. Nachrichten kommen über Google News RSS statt GDELT (GDELT DOC drosselt stark mit HTTP 429). Es werden nur Überschriften und Links angezeigt. Keine Verbindung zu WorldHub.
@@ -129,9 +129,9 @@ app/
     └── scripts/             build_sw.mjs + sw.template.js (Service Worker mit Precache)
 deploy/weltatlas.service     systemd-Unit (User weltatlas, ProtectSystem=full, ReadWritePaths)
 install/weltatlas.sh         Proxmox-One-Liner-Installer (LXC, Update, Status, Uninstall)
-harness/run.sh               Mock-PVE-Harness (98 Cases)
-harness/test_api.py          pytest (21 Tests, ohne Netz)
-harness/ui_check.py          Playwright: Mobile/Desktop/PWA/Offline (121 Checks)
+harness/run.sh               Mock-PVE-Harness (116 Cases)
+harness/test_api.py          pytest (23 Tests, ohne Netz)
+harness/ui_check.py          Playwright: Mobile/Desktop/PWA/Offline (127 Checks)
 tools/build_data.py          baut countries.json + world.geojson neu
 ```
 
@@ -148,20 +148,20 @@ python3 tools/build_data.py
 | Prüfung | Ergebnis |
 |---|---|
 | `bash -n` + `shellcheck -S warning` für `install/weltatlas.sh` | sauber |
-| Mock-PVE-Harness (`bash harness/run.sh`) | **98/98 grün** (One-Liner-Formen inkl. `$0`, Storage-Reserve/Fallback/KiB, Template-Arch, VM-ID-Kollision, Idempotenz/Update/Force, Status/Uninstall, Fehlerkette, Summary-URLs) |
-| Backend-Tests (`.venv/bin/pytest -q harness/test_api.py`) | **21/21 grün** (Cache/Stale/Single-Flight, RSS-Parser, Geo-Distanz, Quake-Filter, World-Bank-/Wetter-Transformation, API, Static/SPA) |
-| UI/PWA/Offline (`harness/ui_check.py`, lokal) | **121/121 grün** (Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430; Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, kein horizontaler Overflow; Suche/Sprachwechsel/Kartenklick/404; Manifest + Icons + Service Worker; Offline-Reload + gecachte Länderseite + klare Meldung für ungecachte Länder) |
+| Mock-PVE-Harness (`bash harness/run.sh`) | **116/116 grün** (One-Liner-Formen inkl. `$0`, Storage-Reserve/Fallback/KiB, Template-Arch, VM-ID-Kollision, statische IP + Gateway, Idempotenz/Update/Force, Port-Übernahme bei Update/Status + `--port`-Override, Ist-Ressourcen in der Summary, Hostname-Suche nur Namensspalte, Status/Uninstall, Fehlerkette, Summary-URLs) |
+| Backend-Tests (`.venv/bin/pytest -q harness/test_api.py`) | **23/23 grün** (Cache/Stale/Single-Flight/Fail-Fast-Backoff, RSS-Parser, Geo-Distanz, Quake-Filter, World-Bank-/Wetter-Transformation, API, Static/SPA, Frontend-Payload aller 250 Länder) |
+| UI/PWA/Offline (`harness/ui_check.py`, lokal) | **127/127 grün** (Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430; Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, kein horizontaler Overflow; Suche/Sprachwechsel/Kartenklick/404; 75 Kartenpunkte + Kleinstaat-Klick; IDR-Kurs mit signifikanten Stellen; Länderwechsel zeigt Ladezustand statt Alt-Land; Manifest + Icons + Service Worker; Offline-Reload + gecachte Länderseite + klare Meldung für ungecachte Länder) |
 
 **Live auf Proxmox VE 9.1.1 getestet (2026-12-26, ProxSmartHome 10.120.1.11):**
 
-- **Frischer Install** über den veröffentlichten One-Liner (`raw.githubusercontent.com/HatchetMan111/WeltAtlasServer/main/install/weltatlas.sh`, HTTP 200, SHA-256 lokal == Remote `9de855d1…`) → **Exit 0**
-- **CT 114 `weltatlas` @ `10.120.1.185:8794`**, Debian 13, `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, 2 vCPU / 2048 MB / 8 GB Disk auf `local` (Thin-Pool `local-lvm` hatte nicht genug Reserve → Storage-Fallback griff), Build `38bb8fd`, 250 Länder
-- `systemctl is-active weltatlas` = `active`; `GET /health` = `200` (`{"status":"ok",…,"countries":250}`); `GET /de/` = `200`
-- Live-API: `GET /api/country/AU?lang=de` = `200` in 0,86 s, alle Module `ok` (Wikipedia, World Bank, Open-Meteo, USGS, Google News, Frankfurter), `population_live` 27.611.026 (2025); `GET /api/world?lang=de` = `200` (34 Schlagzeilen, 7 Erdbeben)
+- **Frischer Install** über den veröffentlichten One-Liner (`raw.githubusercontent.com/HatchetMan111/WeltAtlasServer/main/install/weltatlas.sh`, HTTP 200) → **Exit 0**
+- **CT 114 `weltatlas` @ `10.120.1.185:8794`**, Debian 13, `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, 2 vCPU / 2048 MB / 8 GB Disk auf `local` (Thin-Pool `local-lvm` hatte nicht genug Reserve → Storage-Fallback griff), 250 Länder
+- `systemctl is-active weltatlas` = `active`; `GET /health` = `200` (`{"status":"ok","version":"1.0.1","build":"405cf73",…,"countries":250}`); `GET /de/` = `200`
+- Live-API: `GET /api/country/AU?lang=de` = `200` in 0,86 s, alle Module `ok` (Wikipedia, World Bank, Open-Meteo, USGS, Google News, Frankfurter), `population_live` 27.611.026 (2025); `GET /api/world?lang=de` = `200` (34 Schlagzeilen, 7 Erdbeben); `GET /api/country/ID?lang=de` = `200` (IDR-Kurse z. B. `5.0736e-05` → UI zeigt `0,00005074 EUR`)
 - **Reboot-Test** (`pct reboot 114`): Service wieder `active`, IP unverändert `10.120.1.185`, `/health` = `200`, `/de/` = `200`, `onboot: 1`, `unprivileged: 1`
-- **Update-Test** (derselbe One-Liner mit `--update`, CTID=114): **Exit 0**, Build `38bb8fd`, **Cache erhalten** (9 Einträge und `cache.sqlite3` vorher/nachher vorhanden), Service + HTTP grün; `--status` = Exit 0 (Service `active`, HTTP `200`)
-- **UI-Check LAN-HTTP** (`harness/ui_check.py --base http://10.120.1.185:8794`): **113/113 grün** – Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430 px: kein horizontaler Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, Suche/Sprachwechsel/Kartenklick/404, Manifest + Icons + Meta-Tags, keine Konsolenfehler/4xx
-- **UI/PWA/Offline über SSH-Tunnel** (`http://localhost:18794` → Secure Context): **121/121 grün** – Service Worker aktiv, Deep-Link `/de/country/AU` offline aus dem Cache (inkl. Wirtschaftsdaten), Startseite offline mit gecachten Schlagzeilen, nicht gecachtes Land zeigt klare Meldung statt weißer Seite, API-Cache nur GET ohne Auth; keine JS-Fehler außer dem erwarteten 503 für das ungecachte Land
+- **Update-Test v1.0.1** (derselbe veröffentlichte One-Liner mit `--update`, CTID=114; Raw-Script HTTP 200, SHA-256 lokal == Remote `0894c9c9…`): **Exit 0**, Build `405cf73`, Version `1.0.1`, **Cache erhalten** (ältester Eintrag 19:15 Uhr, Update 20:36 Uhr, `/health` danach 46 Einträge), Service + HTTP grün; Summary zeigt Ist-Werte aus `pct config` (`2 vCPU, 2048 MB RAM, 8G Disk (local)`); `--status` = Exit 0 (Service `active`, HTTP `200`)
+- **UI-Check LAN-HTTP** (`harness/ui_check.py --base http://10.120.1.185:8794`): **119/119 grün** – Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430 px: kein horizontaler Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, Suche/Sprachwechsel/Kartenklick/404, 75 Kartenpunkte + Kleinstaat-Klick (Singapur), IDR-Kurs `0,00005074 EUR`, Länderwechsel ohne kurzzeitiges Alt-Land, Manifest + Icons + Meta-Tags, keine Konsolenfehler/4xx
+- **UI/PWA/Offline über SSH-Tunnel** (`http://localhost:18794` → Secure Context): **127/127 grün** – Service Worker aktiv, Deep-Link `/de/country/AU` offline aus dem Cache (inkl. Wirtschaftsdaten), Startseite offline mit gecachten Schlagzeilen, nicht gecachtes Land zeigt klare Meldung statt weißer Seite, API-Cache nur GET ohne Auth; keine JS-Fehler außer dem erwarteten 503 für das ungecachte Land
 - **Vorschaubilder** (echte Live-UI, 2026-12-26): `docs/preview.png` (1440×900, Startseite mit Karte), `docs/preview-country.png` (1440×900, Australien), `docs/preview-mobile.png` (390×844); alle < 300 KB, im README oben eingebunden
 - **PWA-Status:** Manifest, Icons (192/512/maskable, Apple-Touch 180) und Meta-Tags funktionieren auch über LAN-HTTP (iOS „Zum Home-Bildschirm“ als Web-Clip). **Service Worker, Offline-Cache und Chrome-Install-Prompt** laufen nur im Secure Context (HTTPS oder `localhost` per SSH-Tunnel) – im LAN-HTTP-Modus bleibt die App voll nutzbar, aber ohne Offline.
 - **Offline-Status:** teilweise offline – Startseite und zuletzt besuchte Länder bleiben als letzter Stand lesbar (Offline-Banner + Stand-Zeit je Modul), ungecachte Länder brauchen den Server. Kein Sync/Outbox, da keine Nutzerdaten geschrieben werden.
@@ -175,6 +175,8 @@ python3 tools/build_data.py
 - **`local-lvm` voll?** Der Installer wählt automatisch einen Storage mit Reserve (Thin-Pools nur, wenn ≥ 25 % bzw. 5 GB frei bleiben), sonst `dir`/`lvm`, sonst Abbruch vor `pct create`.
 - **Sandbox der Unit**: `ProtectSystem=full`, `ReadWritePaths=/var/lib/weltatlas`; der Dienst schreibt nur den SQLite-Cache – falls du Schreibpfade änderst, `ReadWritePaths` mit anpassen.
 - **Sicherheitshinweis:** Vorher Backup/Snapshot der bestehenden CTs/VMs bzw. PVE-Konfiguration machen. Der Dienst läuft als Systemuser `weltatlas`, das Root-Passwort wird bei der Installation einmal angezeigt – danach ändern.
+- **Port bei `--update`/`--status`:** Wurde mit abweichendem `--port` installiert, lesen beide den Port aus der systemd-Unit im Container und übernehmen ihn; ein erneutes `--port` überschreibt weiterhin. Die Summary zeigt die tatsächlichen Werte aus `pct config` (Hostname, vCPU, RAM, Disk).
+- **Kleine Wechselkurse:** Kurse unter 0,01 werden mit 4 signifikanten Stellen angezeigt (z. B. `0,00005074 EUR` für 1 IDR) statt auf `0,0001` gerundet.
 - **Datenstand**: Live-Zahlen werden zwischengespeichert (siehe TTLs). Jedes Modul zeigt seinen eigenen Stand; die Quellen-Seite nennt Lizenzen.
 
 ## Lizenz
