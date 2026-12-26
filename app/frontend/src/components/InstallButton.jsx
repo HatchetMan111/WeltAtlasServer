@@ -4,20 +4,13 @@ import { useApp } from '../appContext.js';
 
 export default function InstallButton() {
   const { lang } = useApp();
-  const [promptEvent, setPromptEvent] = useState(null);
+  // main.jsx merkt sich das Event schon beim Laden der Seite (vor dem Render).
+  const [promptEvent, setPromptEvent] = useState(() => window.__weltatlasInstallPrompt || null);
 
   useEffect(() => {
-    const onPrompt = (event) => {
-      event.preventDefault();
-      setPromptEvent(event);
-    };
-    const onInstalled = () => setPromptEvent(null);
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    window.addEventListener('appinstalled', onInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onPrompt);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
+    const sync = () => setPromptEvent(window.__weltatlasInstallPrompt || null);
+    window.addEventListener('weltatlas:install-available', sync);
+    return () => window.removeEventListener('weltatlas:install-available', sync);
   }, []);
 
   if (!promptEvent) return null;
@@ -29,6 +22,7 @@ export default function InstallButton() {
     } catch {
       /* Nutzer hat abgebrochen */
     }
+    window.__weltatlasInstallPrompt = null;
     setPromptEvent(null);
   }
 

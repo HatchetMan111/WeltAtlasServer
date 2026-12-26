@@ -4,6 +4,18 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import './styles.css';
 
+// beforeinstallprompt kann schon vor dem ersten React-Render feuern. Darum
+// sofort beim Laden merken und InstallButton über ein Event informieren.
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  window.__weltatlasInstallPrompt = event;
+  window.dispatchEvent(new Event('weltatlas:install-available'));
+});
+window.addEventListener('appinstalled', () => {
+  window.__weltatlasInstallPrompt = null;
+  window.dispatchEvent(new Event('weltatlas:install-available'));
+});
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
@@ -46,9 +58,14 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         const seg = window.location.pathname.split('/').filter(Boolean);
         const lang = seg[0] === 'en' || seg[0] === 'de' ? seg[0] : 'de';
         const urls = new Set([
-          `/api/countries?lang=${lang}`,
+          // Länderliste + Quellen sind lokal (ohne Upstream) und klein – beide
+          // Sprachen vorhalten, damit Suche/Katalog auch offline nach einem
+          // Sprachwechsel funktionieren.
+          '/api/countries?lang=de',
+          '/api/countries?lang=en',
+          '/api/sources?lang=de',
+          '/api/sources?lang=en',
           `/api/world?lang=${lang}`,
-          `/api/sources?lang=${lang}`,
         ]);
         if (seg[1] === 'country' && seg[2]) {
           urls.add(`/api/country/${encodeURIComponent(seg[2].toUpperCase())}?lang=${lang}`);

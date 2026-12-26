@@ -289,6 +289,58 @@ def main() -> int:
         page.wait_for_timeout(1200)
         add("Kartenklick öffnet Land", "/country/br" in page.url.lower(), page.url)
 
+        # Länder ohne Natural-Earth-Fläche (z. B. Singapur, Malta) → Kartenpunkte
+        page.goto(f"{base}/{args.lang}/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector(".wm-dot", timeout=15000)
+        page.wait_for_timeout(800)
+        n_dots = page.locator(".wm-dot").count()
+        add("Karte: Punkte für Länder ohne Fläche (≥ 60)", n_dots >= 60, n_dots)
+        page.locator(".wm-dot").filter(has=page.locator("title", has_text="Singapur")).first.dispatch_event("click")
+        page.wait_for_timeout(1200)
+        add("Kartenpunkt öffnet Kleinstaat", "/country/sg" in page.url.lower() and "Singapur" in page.inner_text(".country-title"), page.url)
+
+        # Kleine Wechselkurse (IDR) müssen signifikante Stellen zeigen statt 0,0001
+        page.goto(f"{base}/{args.lang}/country/ID", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector(".country-title", timeout=20000)
+        try:
+            page.wait_for_selector(".fx-rates .fx-rate", timeout=20000)
+        except Exception:
+            pass
+        fx = page.evaluate("""() => {
+          const el = document.querySelector('.fx-rates .fx-rate');
+          if (!el) return {found: false};
+          const txt = el.innerText.trim();
+          const num = parseFloat(txt.replace(/\\./g, '').replace(',', '.'));
+          const sig = txt.split(' ')[0].replace(/^0,0*/, '').replace(/[^0-9]/g, '');
+          return {found: true, txt, num, sigDigits: sig.length};
+        }""")
+        add("IDR-Wechselkurs mit signifikanten Stellen (nicht 0,0001)", fx.get("found") and 0 < fx.get("num", 1) < 0.001 and fx.get("sigDigits", 0) >= 3, fx)
+
+        # Länderwechsel: beim Laden darf nicht kurz das alte Land stehen bleiben
+        lctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="de-DE", service_workers="block")
+        lp = lctx.new_page()
+        lp.goto(f"{base}/{args.lang}/country/AU", wait_until="domcontentloaded", timeout=30000)
+        lp.wait_for_selector(".country-title", timeout=20000)
+        lp.wait_for_timeout(600)
+        held = []
+        lp.route("**/api/country/BR*", lambda route: held.append(route))
+        lp.fill(".subbar .search-input", "Brasilien")
+        lp.wait_for_timeout(350)
+        lp.keyboard.press("Enter")
+        lp.wait_for_timeout(450)
+        during = lp.evaluate("""() => ({
+          title: document.querySelector('.country-title')?.innerText?.trim() || null,
+          loading: !!document.querySelector('.page-loading'),
+        })""")
+        add("Länderwechsel: altes Land verschwindet sofort", during["title"] is None, during)
+        add("Länderwechsel: Ladezustand statt altem Land", during["loading"], during)
+        if held:
+            held[0].continue_()
+        lp.wait_for_selector(".country-title", timeout=20000)
+        lp.wait_for_timeout(500)
+        add("Länderwechsel: Ziel-Land erscheint", "Brasilien" in lp.inner_text(".country-title"), lp.inner_text(".country-title"))
+        lctx.close()
+
         # 404
         page.goto(f"{base}/{args.lang}/country/XX", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_selector(".state-box-lg", timeout=15000)

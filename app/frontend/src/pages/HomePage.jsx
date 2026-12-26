@@ -10,14 +10,15 @@ import ModuleCard from '../components/ModuleCard.jsx';
 import QuakeList from '../components/QuakeList.jsx';
 import { ErrorBox, ListSkeleton } from '../components/Feedback.jsx';
 
-function groupByRegion(countries) {
+function groupByRegion(countries, lang = 'de') {
   const map = new Map();
   for (const c of countries) {
     const key = c.region || '–';
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(c);
   }
-  return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], 'de'));
+  const locale = lang === 'en' ? 'en' : 'de';
+  return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], locale));
 }
 
 export default function HomePage() {
@@ -31,7 +32,7 @@ export default function HomePage() {
 
   const news = data?.news;
   const quakes = data?.quakes;
-  const regions = useMemo(() => groupByRegion(countries), [countries]);
+  const regions = useMemo(() => groupByRegion(countries, lang), [countries, lang]);
   const goCountry = (id) => navigate(`/${lang}/country/${id}`);
 
   return (
@@ -49,6 +50,7 @@ export default function HomePage() {
             lang={lang}
             onSelect={goCountry}
             clickable={countryIds}
+            countries={countries}
             ariaLabel={t(lang, 'home_map_hint')}
           />
           <div className="hero-stats" aria-hidden="true">

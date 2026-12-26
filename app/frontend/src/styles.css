@@ -641,6 +641,42 @@ main {
   filter: drop-shadow(0 0 5px rgba(255, 154, 60, 0.5));
 }
 
+.wm-dots {
+  pointer-events: none;
+}
+
+.wm-dot {
+  pointer-events: auto;
+}
+
+.wm-dot-hit {
+  fill: transparent;
+}
+
+.wm-dot-core {
+  fill: #3c5346;
+  stroke: #0a1213;
+  stroke-width: 0.7;
+  transition: fill 0.15s ease;
+}
+
+.wm-dot.is-clickable {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .wm-dot.is-clickable:hover .wm-dot-core {
+    fill: #82a48f;
+  }
+}
+
+.wm-dot.is-selected .wm-dot-core {
+  fill: var(--accent);
+  stroke: #ffe0b8;
+  stroke-width: 1.1;
+  filter: drop-shadow(0 0 4px rgba(255, 154, 60, 0.55));
+}
+
 .wm-marker-dot {
   fill: #fff4e3;
   stroke: var(--accent);

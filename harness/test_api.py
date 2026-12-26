@@ -106,6 +106,58 @@ def test_cached_ok_stale_error(tmp_path):
     assert r4["status"] == "error" and "Quelle" in r4["error"]
 
 
+def test_cached_fail_fast_backoff(tmp_path):
+    up = new_upstream("c-backoff.sqlite3")
+    calls = {"n": 0}
+
+    async def failing():
+        calls["n"] += 1
+        raise UpstreamError("down")
+
+    r1 = asyncio.run(up._cached("backoff:key", 60, failing))
+    assert r1["status"] == "error" and calls["n"] == 1
+    # Zweiter Aufruf innerhalb des Backoffs fragt die Quelle nicht erneut.
+    r2 = asyncio.run(up._cached("backoff:key", 60, failing))
+    assert r2["status"] == "error" and calls["n"] == 1
+    # Abgelaufener Cache → stale kommt sofort aus dem Backoff.
+    up.cache.write("backoff:key", {"v": 1}, 0)
+    r3 = asyncio.run(up._cached("backoff:key", 60, failing))
+    assert r3["status"] == "stale" and r3["data"] == {"v": 1} and calls["n"] == 1
+    # Nach Ablauf des Backoffs wird wieder versucht.
+    up._fail_until["backoff:key"] = 0.0
+    r4 = asyncio.run(up._cached("backoff:key", 60, failing))
+    assert r4["status"] == "stale" and calls["n"] == 2
+
+    # Erfolg setzt den Backoff zurück (Backoff zuvor ablaufen lassen).
+    up._fail_until["backoff:key"] = 0.0
+
+    async def working():
+        calls["n"] += 1
+        return {"v": 2}
+
+    r5 = asyncio.run(up._cached("backoff:key", 60, working))
+    assert r5["status"] == "ok" and r5["data"] == {"v": 2}
+    assert "backoff:key" not in up._fail_until
+
+
+def test_all_countries_frontend_payload():
+    """Alle 250 Länder müssen ohne Lücke durch Liste + Steckbrief kommen."""
+    for lang in ("de", "en"):
+        items = COUNTRY_STORE.list_for_frontend(lang)
+        assert len(items) == 250
+        for item in items:
+            assert item["id"] and item["name"]
+            assert isinstance(item["lat"], (int, float)) and isinstance(item["lon"], (int, float))
+            assert -90 <= item["lat"] <= 90 and -180 <= item["lon"] <= 180
+    for c in COUNTRY_STORE.all():
+        for lang in ("de", "en"):
+            pub = CountryStore.public(c, lang)
+            assert pub["id"] == c["id"] and pub["name"] and pub["name_en"]
+            # Optionale Felder dürfen fehlen (z. B. Antarktis ohne Hauptstadt),
+            # müssen aber als leere Werte sauber serialisierbar sein.
+            json.dumps(pub, ensure_ascii=False)
+
+
 def test_single_flight(tmp_path):
     up = new_upstream("c3.sqlite3")
     calls = {"n": 0}

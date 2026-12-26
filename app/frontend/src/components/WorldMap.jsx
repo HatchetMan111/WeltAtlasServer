@@ -61,7 +61,16 @@ function loadGeo() {
   return geoPromise;
 }
 
-export default function WorldMap({ lang = 'de', selected = null, onSelect = null, clickable = null, marker = null, ariaLabel = 'Weltkarte', className = '' }) {
+export default function WorldMap({
+  lang = 'de',
+  selected = null,
+  onSelect = null,
+  clickable = null,
+  marker = null,
+  countries = null,
+  ariaLabel = 'Weltkarte',
+  className = '',
+}) {
   const [geo, setGeo] = useState(geoCache);
   const [error, setError] = useState(false);
   const [hover, setHover] = useState(null);
@@ -94,6 +103,30 @@ export default function WorldMap({ lang = 'de', selected = null, onSelect = null
       .filter((f) => f.d);
   }, [geo]);
 
+  // Natural Earth 110m enthält keine Flächen für kleine Insel- und
+  // Mikrostaaten (z. B. Malta, Andorra, Singapur). Sie bekommen einen
+  // anklickbaren Punkt an ihrer Landesmitte, damit alle 250 Länder auf der
+  // Karte erreichbar sind.
+  const dots = useMemo(() => {
+    if (!countries?.length || !paths.length) return [];
+    const onMap = new Set(paths.map((p) => p.id));
+    const out = [];
+    for (const c of countries) {
+      if (!c.id || onMap.has(c.id)) continue;
+      const lat = Number(c.lat);
+      const lon = Number(c.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const [px, py] = project(lon, lat);
+      out.push({
+        id: c.id,
+        name: c.name || c.name_en || c.id,
+        x: px,
+        y: Math.max(4, Math.min(H - 4, py)),
+      });
+    }
+    return out;
+  }, [countries, paths]);
+
   const graticule = useMemo(() => {
     const lons = [];
     for (let lon = -150; lon <= 150; lon += 30) lons.push(lon);
@@ -107,7 +140,8 @@ export default function WorldMap({ lang = 'de', selected = null, onSelect = null
     if (!rect) return;
     const x = Math.max(8, Math.min(event.clientX - rect.left + 14, rect.width - 150));
     const y = Math.max(8, event.clientY - rect.top - 34);
-    setHover({ id: item.id, name: lang === 'de' ? item.name_de : item.name_en, x, y });
+    const name = item.name || (lang === 'de' ? item.name_de : item.name_en);
+    setHover({ id: item.id, name, x, y });
   }
 
   let markerNode = null;
@@ -187,6 +221,34 @@ export default function WorldMap({ lang = 'de', selected = null, onSelect = null
               );
             })}
           </g>
+          {dots.length > 0 && (
+            <g className="wm-dots">
+              {dots.map((d) => {
+                const isClickable = Boolean(onSelect) && (!clickable || clickable.has(d.id));
+                const cls = [
+                  'wm-dot',
+                  selected === d.id ? 'is-selected' : '',
+                  isClickable ? 'is-clickable' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <g
+                    key={d.id}
+                    className={cls}
+                    onClick={isClickable ? () => onSelect(d.id) : undefined}
+                    onMouseEnter={isClickable ? (e) => handleHover(d, e) : undefined}
+                    onMouseMove={isClickable ? (e) => handleHover(d, e) : undefined}
+                    onMouseLeave={isClickable ? () => setHover(null) : undefined}
+                  >
+                    <circle className="wm-dot-hit" cx={d.x} cy={d.y} r="7" />
+                    <circle className="wm-dot-core" cx={d.x} cy={d.y} r="2.1" />
+                    <title>{d.name}</title>
+                  </g>
+                );
+              })}
+            </g>
+          )}
           {markerNode}
         </svg>
       )}

@@ -62,7 +62,18 @@ export function fmtPct(lang, value, signed = false) {
   const n = Number(value);
   const body = new Intl.NumberFormat(localeOf(lang), { maximumFractionDigits: 1 }).format(n);
   const sign = signed && n > 0 ? '+' : '';
-  return `${sign}${body}${signed ? ' %' : ' %'}`;
+  return `${sign}${body} %`;
+}
+
+/** Wechselkurs: normale Kurse mit 2–4 Nachkommastellen, sehr kleine Kurse
+ *  (z. B. 1 IDR ≈ 0,00005074 €) mit 4 signifikanten Stellen statt Rundung auf 0,0001. */
+export function fmtRate(lang, value) {
+  if (value == null || Number.isNaN(Number(value))) return '–';
+  const n = Number(value);
+  if (n !== 0 && Math.abs(n) < 0.01) {
+    return new Intl.NumberFormat(localeOf(lang), { maximumSignificantDigits: 4 }).format(n);
+  }
+  return new Intl.NumberFormat(localeOf(lang), { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
 }
 
 export function fmtArea(lang, value) {

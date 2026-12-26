@@ -51,16 +51,19 @@ run_case() { # <name> <erwarteter_exit> <befehl...>
 }
 
 reset_state() {
-  rm -rf "$STATE"/*
+  rm -rf "${STATE:?}"/*
   mkdir -p "$STATE"
 }
 
-make_existing_ct() { # <id> <name> [status]
+make_existing_ct() { # <id> <name> [status] [port] [cores] [memory]
   echo "$2" > "$STATE/ct-$1.name"
   echo "${3:-running}" > "$STATE/ct-$1.status"
   echo "10.120.1.77" > "$STATE/ct-$1.ip"
   echo "local:8" > "$STATE/ct-$1.rootfs"
   echo "1" > "$STATE/ct-$1.onboot"
+  echo "${4:-8794}" > "$STATE/ct-$1.port"
+  echo "${5:-2}" > "$STATE/ct-$1.cores"
+  echo "${6:-2048}" > "$STATE/ct-$1.memory"
 }
 
 # ── Mock-Binaries ───────────────────────────────────────────────────────────
@@ -90,19 +93,23 @@ case "$cmd" in
     id="${1:-}"; shift || true
     if [[ -f "$STATE/create_fail" ]]; then echo "mock: pct create fehlgeschlagen" >&2; exit 1; fi
     printf '%s\n' "$*" > "$STATE/create-$id.args"
-    hostname=""; rootfs=""
+    hostname=""; rootfs=""; cores="2"; memory="2048"
     args=("$@")
     for ((i = 0; i < ${#args[@]}; i++)); do
       case "${args[$i]}" in
         --hostname) hostname="${args[$((i + 1))]:-}" ;;
         --rootfs)   rootfs="${args[$((i + 1))]:-}" ;;
+        --cores)    cores="${args[$((i + 1))]:-2}" ;;
+        --memory)   memory="${args[$((i + 1))]:-2048}" ;;
       esac
     done
     echo "$hostname" > "$STATE/ct-$id.name"
     echo "running" > "$STATE/ct-$id.status"
     echo "10.120.1.77" > "$STATE/ct-$id.ip"
     printf '%s\n' "$rootfs" > "$STATE/ct-$id.rootfs"
-    echo "1" > "$STATE/ct-$id.onboot" ;;
+    echo "1" > "$STATE/ct-$id.onboot"
+    echo "$cores" > "$STATE/ct-$id.cores"
+    echo "$memory" > "$STATE/ct-$id.memory" ;;
   set)
     id="${1:-}"; shift || true
     printf 'set %s %s\n' "$id" "$*" >> "$STATE/set.log"
@@ -114,14 +121,18 @@ case "$cmd" in
   destroy)
     id="${1:-}"
     echo "destroy $*" >> "$STATE/destroy.log"
-    rm -f "$STATE/ct-$id.name" "$STATE/ct-$id.status" "$STATE/ct-$id.ip" "$STATE/ct-$id.rootfs" "$STATE/ct-$id.onboot" ;;
+    rm -f "$STATE/ct-$id.name" "$STATE/ct-$id.status" "$STATE/ct-$id.ip" "$STATE/ct-$id.rootfs" "$STATE/ct-$id.onboot" "$STATE/ct-$id.port" "$STATE/ct-$id.cores" "$STATE/ct-$id.memory" ;;
   config)
     id="${1:-}"
     hostname="$(cat "$STATE/ct-$id.name" 2>/dev/null || echo weltatlas)"
     onboot="$(cat "$STATE/ct-$id.onboot" 2>/dev/null || echo 0)"
     rootfs_content="$(cat "$STATE/ct-$id.rootfs" 2>/dev/null || echo 'local:8')"
+    cores="$(cat "$STATE/ct-$id.cores" 2>/dev/null || echo 2)"
+    memory="$(cat "$STATE/ct-$id.memory" 2>/dev/null || echo 2048)"
     storage="${rootfs_content%%:*}"; size="${rootfs_content#*:}"
     echo "hostname: $hostname"
+    echo "cores: $cores"
+    echo "memory: $memory"
     echo "onboot: $onboot"
     echo "unprivileged: 1"
     echo "rootfs: ${storage}:vm-${id}-disk-0,size=${size}G"
@@ -129,11 +140,28 @@ case "$cmd" in
   exec)
     id="${1:-}"; shift || true; [[ "${1:-}" == "--" ]] && shift
     join="$*"
+    for a in "$@"; do
+      case "$a" in
+        APP_PORT=*) echo "${a#APP_PORT=}" > "$STATE/ct-$id.port" ;;
+      esac
+    done
     case "$join" in
       *"ip -4 -o addr"*)
         ip="$(cat "$STATE/ct-$id.ip" 2>/dev/null || echo 10.120.1.77)"
         echo "2: eth0    inet ${ip}/24 scope global eth0" ;;
       *"hostname -I"*) cat "$STATE/ct-$id.ip" 2>/dev/null || echo 10.120.1.77 ;;
+      *"cat /etc/systemd/system/weltatlas.service"*)
+        port="$(cat "$STATE/ct-$id.port" 2>/dev/null || echo 8794)"
+        echo "[Unit]"
+        echo "Description=WeltAtlas"
+        echo "[Service]"
+        echo "Environment=WELTATLAS_PORT=${port}"
+        echo "Environment=WELTATLAS_BUILD=dev0000"
+        echo "[Install]"
+        echo "WantedBy=multi-user.target" ;;
+      *"systemctl show -p Environment"*)
+        port="$(cat "$STATE/ct-$id.port" 2>/dev/null || echo 8794)"
+        echo "Environment=WELTATLAS_PORT=${port}" ;;
       *"systemctl is-active"*)
         [[ -f "$STATE/service_inactive" ]] && exit 3
         exit 0 ;;
@@ -338,6 +366,10 @@ expect_contains "VM-Kollisionsmeldung" "bereits von einer VM belegt"
 expect_file_missing "kein pct create bei VM-Kollision" "$STATE/create-150.args"
 
 reset_state
+run_case "install mit statischer IP + Gateway" 0 env CTID=109 CT_PASSWORD=testpass bash "$UNDER_TEST" --non-interactive --ip 10.120.1.60/24 --gateway 10.120.1.1
+expect_file_contains "net0 mit ip und gw" "$STATE/create-109.args" "name=eth0,bridge=vmbr0,ip=10.120.1.60/24,gw=10.120.1.1"
+
+reset_state
 echo '"150"' > "$STATE/nextid"
 run_case "One-Liner mit -- vor Optionen" 0 env CTID=150 CT_PASSWORD=testpass bash -c "$CODE" -- --non-interactive
 expect_contains "one-liner (--) installiert" "erfolgreich installiert"
@@ -367,6 +399,36 @@ expect_contains "Idempotenz: Update statt Neuanlegen" "Update abgeschlossen"
 expect_file_missing "kein neuer pct create" "$STATE/create-109.args"
 if [[ -f "$STATE/destroy.log" ]]; then fail "kein destroy beim Update" "$(cat "$STATE/destroy.log")"; else pass "kein destroy beim Update"; fi
 expect_file_contains "Update baut neu" "$STATE/inner-109.sh" "npm run build"
+
+# Port-Übernahme + Ist-Ressourcen in der Summary (Regression: Update/Status auf
+# abweichendem Port; Summary zeigte Soll- statt Ist-Werte aus pct config)
+reset_state
+make_existing_ct 109 weltatlas running 8899 6 6144
+run_case "Update ohne --port übernimmt vorhandenen Port 8899" 0 env bash "$UNDER_TEST" --update
+expect_contains "vorhandener Port erkannt" "Vorhandenen Web-Port übernommen: 8899"
+expect_contains "Summary-URL mit Port 8899" "http://10.120.1.77:8899/"
+expect_file_contains "Health-Check auf Port 8899" "$STATE/curl.log" "http://10.120.1.77:8899/health"
+expect_file_contains "Unit-Port bleibt 8899" "$STATE/ct-109.port" "8899"
+expect_contains "Summary zeigt echte vCPU/RAM aus pct config" "6 vCPU, 6144 MB RAM, 8G Disk"
+
+reset_state
+make_existing_ct 109 weltatlas running 8899
+run_case "Update mit explizitem --port 8900 überschreibt" 0 env bash "$UNDER_TEST" --update --port 8900
+expect_not_contains "keine Port-Übernahme bei --port" "Vorhandenen Web-Port übernommen"
+expect_file_contains "Unit-Port auf 8900 gesetzt" "$STATE/ct-109.port" "8900"
+expect_file_contains "Health-Check auf Port 8900" "$STATE/curl.log" "http://10.120.1.77:8900/health"
+expect_contains "Summary-URL mit Port 8900" "http://10.120.1.77:8900/"
+
+reset_state
+make_existing_ct 109 weltatlas running 8899
+run_case "Status erkennt vorhandenen Port 8899" 0 env bash "$UNDER_TEST" --status
+expect_contains "Status prüft Port 8899" "http://10.120.1.77:8899/health"
+expect_file_contains "Status-Health-Check auf 8899" "$STATE/curl.log" "http://10.120.1.77:8899/health"
+
+reset_state
+make_existing_ct 120 anderer running
+run_case "Hostname-Suche prüft nur die Namensspalte" 1 env bash "$UNDER_TEST" --status --hostname running
+expect_contains "Status-Spalte 'running' zählt nicht als Name" "Kein Container"
 
 reset_state
 make_existing_ct 109 weltatlas running

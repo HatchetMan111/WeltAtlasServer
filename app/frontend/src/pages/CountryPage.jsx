@@ -12,6 +12,7 @@ import {
   fmtNumber,
   fmtPct,
   fmtPlaceTime,
+  fmtRate,
   fmtRelative,
   fmtTemp,
   fmtUsd,
@@ -50,7 +51,7 @@ const INDICATOR_KEYS = ['gdp', 'gdp_growth', 'gdp_per_capita', 'inflation', 'une
 
 export default function CountryPage() {
   const { code } = useParams();
-  const { lang, countryIds } = useApp();
+  const { lang, countryIds, countries } = useApp();
   const navigate = useNavigate();
   const up = (code || '').toUpperCase();
   const { data, loading, error, fromCache, reload } = useApi(`/api/country/${encodeURIComponent(up)}?lang=${lang}`);
@@ -93,12 +94,12 @@ export default function CountryPage() {
         </div>
       )}
 
-      {data && <CountryView data={data} lang={lang} up={up} fromCache={fromCache} goCountry={goCountry} countryIds={countryIds} />}
+      {data && <CountryView data={data} lang={lang} up={up} fromCache={fromCache} goCountry={goCountry} countryIds={countryIds} countries={countries} />}
     </div>
   );
 }
 
-function CountryView({ data, lang, up, fromCache, goCountry, countryIds }) {
+function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countries }) {
   const c = data.country;
   const about = data.about || {};
   const eco = data.economy || {};
@@ -160,6 +161,7 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds }) {
             marker={w.status === 'ok' && typeof w.lat === 'number' ? { lat: w.lat, lon: w.lon, label: w.place } : null}
             onSelect={goCountry}
             clickable={countryIds}
+            countries={countries}
             ariaLabel={`${t(lang, 'country_locator')}: ${c.name}`}
           />
           <p className="locator-cap">
@@ -325,7 +327,7 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds }) {
                     <span className="fx-base">{t(lang, 'economy_fx_unit', { base: fx.base })}</span>
                     {fxRates.map(([cur, rate]) => (
                       <span className="fx-rate" key={cur}>
-                        {fmtNumber(lang, rate, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {cur}
+                        {fmtRate(lang, rate)} {cur}
                       </span>
                     ))}
                   </span>

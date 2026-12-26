@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "WeltAtlas"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = Path(

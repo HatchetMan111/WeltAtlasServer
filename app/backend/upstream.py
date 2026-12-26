@@ -83,6 +83,11 @@ WB_INDICATORS: dict[str, dict] = {
 
 WB_COUNTRY_OVERRIDES = {"XK": "XKX"}
 
+# Nach einem Fehlschlag wird dieselbe Quelle FAIL_BACKOFF_SECONDS lang nicht
+# erneut gefragt (Stale-/Error-Antwort kommt sofort aus dem Cache), damit eine
+# tote API nicht bei jedem Seitenaufruf erneut angefragt wird.
+FAIL_BACKOFF_SECONDS = 20.0
+
 WMO: dict[int, dict[str, str]] = {
     0: {"de": "Klar", "en": "Clear sky"},
     1: {"de": "Überwiegend klar", "en": "Mainly clear"},
@@ -253,6 +258,7 @@ class Upstream:
         self.cache = cache
         self._locks: dict[str, asyncio.Lock] = {}
         self._locks_guard = asyncio.Lock()
+        self._fail_until: dict[str, float] = {}
         self._gnews_lock = asyncio.Lock()
         self._gnews_last = 0.0
         self.world_geo = WorldGeo()
@@ -266,27 +272,40 @@ class Upstream:
                 self._locks[key] = lock
             return lock
 
+    @staticmethod
+    def _failure(entry, detail: str | None = None) -> dict:
+        if entry is not None:
+            return {
+                "status": "stale",
+                "data": entry.value,
+                "fetched_at": entry.fetched_at,
+                "error": "Quelle gerade nicht erreichbar – letzter bekannter Stand.",
+            }
+        out = {"status": "error", "error": "Quelle gerade nicht erreichbar."}
+        if detail:
+            out["detail"] = detail[:160]
+        return out
+
     async def _cached(self, key: str, ttl: int, loader) -> dict:
         entry = self.cache.read(key)
         if entry and entry.fresh:
             return {"status": "ok", "data": entry.value, "fetched_at": entry.fetched_at, "from_cache": True}
+        if self._fail_until.get(key, 0.0) > time.monotonic():
+            return self._failure(entry)
         lock = await self._lock_for(key)
         async with lock:
             entry = self.cache.read(key)
             if entry and entry.fresh:
                 return {"status": "ok", "data": entry.value, "fetched_at": entry.fetched_at, "from_cache": True}
+            if self._fail_until.get(key, 0.0) > time.monotonic():
+                return self._failure(entry)
             try:
                 value = await loader()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Quelle %s fehlgeschlagen: %s", key, exc)
-                if entry is not None:
-                    return {
-                        "status": "stale",
-                        "data": entry.value,
-                        "fetched_at": entry.fetched_at,
-                        "error": "Quelle gerade nicht erreichbar – letzter bekannter Stand.",
-                    }
-                return {"status": "error", "error": "Quelle gerade nicht erreichbar.", "detail": str(exc)[:160]}
+                self._fail_until[key] = time.monotonic() + FAIL_BACKOFF_SECONDS
+                return self._failure(entry, str(exc))
+            self._fail_until.pop(key, None)
             self.cache.write(key, value, ttl)
             return {"status": "ok", "data": value, "fetched_at": time.time(), "from_cache": False}
 

@@ -24,19 +24,21 @@ export async function fetchJSON(path) {
 export function useApi(path) {
   const [state, setState] = useState({ loading: true, data: null, error: null, fromCache: false });
   const [nonce, setNonce] = useState(0);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const lastPath = useRef(path);
 
   useEffect(() => {
     if (!path) return undefined;
     let cancelled = false;
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    // Beim Wechsel des Pfads (anderes Land, andere Sprache) alte Daten sofort
+    // verwerfen, damit nicht kurz das vorherige Land zu sehen ist. Beim
+    // manuellen Neuladen (reload) bleiben die Daten bis zur Antwort stehen.
+    const samePath = lastPath.current === path;
+    lastPath.current = path;
+    setState((prev) =>
+      samePath
+        ? { ...prev, loading: true, error: null }
+        : { loading: true, data: null, error: null, fromCache: false }
+    );
     fetchJSON(path)
       .then(({ data, fromCache }) => {
         if (!cancelled) setState({ loading: false, data, error: null, fromCache });

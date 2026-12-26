@@ -22,6 +22,10 @@ set -Eeuo pipefail
 # ── App-Konfiguration ───────────────────────────────────────────────────────
 APP_NAME="WeltAtlas"
 APP_SLUG="weltatlas"
+# Port aus Umgebung oder Option explizit vorgegeben? Sonst übernehmen --update
+# und --status den tatsächlich im Container installierten Port.
+PORT_EXPLICIT=0
+if [[ -n "${PORT:-}" || -n "${APP_PORT:-}" ]]; then PORT_EXPLICIT=1; fi
 APP_PORT="${PORT:-${APP_PORT:-8794}}"
 REPO_OWNER="HatchetMan111"
 REPO_NAME="WeltAtlasServer"
@@ -188,7 +192,7 @@ parse_args() {
       --bridge)           need_val "$1" "$#"; CT_BRIDGE="$2"; shift 2 ;;
       --ip)               need_val "$1" "$#"; CT_IP="$2"; shift 2 ;;
       --gateway)          need_val "$1" "$#"; CT_GATEWAY="$2"; shift 2 ;;
-      --port)             need_val "$1" "$#"; APP_PORT="$2"; shift 2 ;;
+      --port)             need_val "$1" "$#"; APP_PORT="$2"; PORT_EXPLICIT=1; shift 2 ;;
       --tz)               need_val "$1" "$#"; TZ_NAME="$2"; shift 2 ;;
       --password)         need_val "$1" "$#"; CT_PASSWORD="$2"; shift 2 ;;
       --unprivileged)     CT_UNPRIV=1; shift ;;
@@ -407,8 +411,8 @@ validate_ctid() {
 
 find_existing_ctid() {
   local id=""
-  id=$(pct list 2>/dev/null | LC_ALL=C awk -v n="$CT_HOSTNAME" '
-    NR > 1 { for (i = 2; i <= NF; i++) if ($i == n) { print $1; exit } }') || true
+  # Nur die letzte Spalte (Name) vergleichen – nicht Status/Anzeige-Spalten.
+  id=$(pct list 2>/dev/null | LC_ALL=C awk -v n="$CT_HOSTNAME" 'NR > 1 && $NF == n { print $1; exit }') || true
   if [[ -n "$id" ]]; then
     printf '%s\n' "$id"
   fi
@@ -438,6 +442,31 @@ container_running() {
   local st
   st=$(pct status "$CT_ID" 2>/dev/null) || return 1
   [[ "$st" == *running* ]]
+}
+
+# Tatsächlich installierten Web-Port aus der systemd-Unit im Container lesen.
+detect_existing_port() {
+  local port=""
+  port=$(pct exec "$CT_ID" -- cat "/etc/systemd/system/${SERVICE_NAME}.service" 2>/dev/null \
+    | sed -n 's/^Environment=.*WELTATLAS_PORT=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
+  if [[ -z "$port" ]]; then
+    port=$(pct exec "$CT_ID" -- systemctl show -p Environment "$SERVICE_NAME" 2>/dev/null \
+      | sed -n 's/.*WELTATLAS_PORT=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
+  fi
+  printf '%s\n' "$port"
+}
+
+# Bei --update/--status ohne explizite Port-Angabe den vorhandenen Port
+# übernehmen, damit eine Installation mit --port 8899 nicht plötzlich auf 8794
+# umgestellt oder dort geprüft wird.
+adopt_existing_port() {
+  if (( PORT_EXPLICIT )); then return 0; fi
+  local p=""
+  p=$(detect_existing_port)
+  if [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1024 && p <= 65535 )) && [[ "$p" != "$APP_PORT" ]]; then
+    msg_info "Vorhandenen Web-Port übernommen: ${p} (mit --port überschreibbar)"
+    APP_PORT="$p"
+  fi
 }
 
 # ── Container-Erstellung ────────────────────────────────────────────────────
@@ -623,6 +652,7 @@ update_script() {
     pct start "$CT_ID"
   fi
   wait_for_container
+  adopt_existing_port
   msg_info "Aktualisiere ${APP_NAME} aus ${REPO_URL} (${REPO_BRANCH}) – Daten in ${DATA_DIR} bleiben erhalten"
   run_inner_install "Update"
   verify
@@ -691,15 +721,21 @@ summary() {
   msg_ok "${APP_NAME} wurde erfolgreich installiert."
   printf '  URL       : %shttp://%s:%s/%s\n' "$GN" "${CT_IP_RESOLVED:-<CT-IP>}" "$APP_PORT" "$CL"
   printf '  Beispiel  : %shttp://%s:%s/de/country/AU%s\n' "$GN" "${CT_IP_RESOLVED:-<CT-IP>}" "$APP_PORT" "$CL"
-  printf '  Hostname  : %s\n' "$CT_HOSTNAME"
+  local cfg hostname_actual cores memory rootfs storage_info disk_info build_id
+  cfg=$(pct config "$CT_ID" 2>/dev/null || true)
+  hostname_actual=$(printf '%s\n' "$cfg" | LC_ALL=C awk -F': ' '/^hostname/ {print $2; exit}')
+  cores=$(printf '%s\n' "$cfg" | LC_ALL=C awk -F': ' '/^cores/ {print $2; exit}')
+  memory=$(printf '%s\n' "$cfg" | LC_ALL=C awk -F': ' '/^memory/ {print $2; exit}')
+  [[ -n "$cores" ]] || cores="$CT_CORES"
+  [[ -n "$memory" ]] || memory="$CT_MEMORY"
+  printf '  Hostname  : %s\n' "${hostname_actual:-$CT_HOSTNAME}"
   printf '  CTID      : %s\n' "$CT_ID"
-  local rootfs storage_info disk_info build_id
-  rootfs=$(pct config "$CT_ID" 2>/dev/null | LC_ALL=C awk -F': ' '/^rootfs/ {print $2; exit}' || true)
+  rootfs=$(printf '%s\n' "$cfg" | LC_ALL=C awk -F': ' '/^rootfs/ {print $2; exit}')
   storage_info="${CT_STORAGE:-}"
   [[ -z "$storage_info" && -n "$rootfs" ]] && storage_info="${rootfs%%:*}"
   disk_info=$(printf '%s\n' "$rootfs" | sed -n 's/.*size=\([^,]*\).*/\1/p')
   [[ -n "$disk_info" ]] || disk_info="${CT_ROOTFS}G"
-  printf '  Ressourcen: %s vCPU, %s MB RAM, %s Disk' "$CT_CORES" "$CT_MEMORY" "$disk_info"
+  printf '  Ressourcen: %s vCPU, %s MB RAM, %s Disk' "$cores" "$memory" "$disk_info"
   [[ -n "$storage_info" ]] && printf ' (%s)' "$storage_info"
   printf '\n'
   build_id=$(pct exec "$CT_ID" -- cat "$INSTALL_DIR/.build-id" 2>/dev/null | tr -d '[:space:]' || true)
@@ -723,6 +759,7 @@ status_script() {
   local state="stopped" ip="" svc="inactive" http_code="000" build_id=""
   container_running && state="running"
   if [[ "$state" == "running" ]]; then
+    adopt_existing_port
     pct exec "$CT_ID" -- systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null && svc="active" || true
     ip=$(pct exec "$CT_ID" -- hostname -I 2>/dev/null | tr ' ' '\n' | sed -n '1p') || true
     build_id=$(pct exec "$CT_ID" -- cat "$INSTALL_DIR/.build-id" 2>/dev/null | tr -d '[:space:]' || true)
