@@ -1,0 +1,331 @@
+/* WeltAtlas – UI-Texte (Deutsch & Englisch) */
+
+export const T = {
+  de: {
+    brand: 'WELTATLAS',
+    tagline: 'Live-Weltatlas',
+    nav_world: 'Welt',
+    nav_sources: 'Quellen',
+    nav_about: 'Über',
+    lang_de: 'Deutsch',
+    lang_en: 'English',
+    switch_lang: 'Sprache wechseln',
+
+    search_placeholder: 'Land suchen …',
+    search_aria: 'Land suchen',
+    search_no_results: 'Kein Land gefunden.',
+    search_hint: 'Name oder Kürzel eingeben und Enter drücken.',
+    install_app: 'App installieren',
+
+    offline_banner: 'Offline – angezeigt wird der zuletzt geladene Stand.',
+    stale_from_cache: 'Aus dem Offline-Cache – letzter geladener Stand.',
+    retry: 'Erneut versuchen',
+    loading: 'Lade …',
+    error_generic: 'Die Daten konnten nicht geladen werden.',
+    error_not_found: 'Diese Seite gibt es nicht.',
+    module_stale: 'Letzter bekannter Stand – Quelle gerade nicht erreichbar.',
+    module_error: 'Quelle gerade nicht erreichbar.',
+    module_unavailable: 'Keine Daten verfügbar.',
+
+    home_eyebrow: 'Live-Weltatlas',
+    home_title: 'Die Welt als Karte.',
+    home_lead:
+      'Jedes Land mit Steckbrief, Wirtschaft, Wetter, Erdbeben und Nachrichten – live, auf einen Blick und mit Quelle.',
+    home_map_hint: 'Land anklicken für den Steckbrief',
+    home_stat_countries: 'Länder',
+    home_stat_sources: 'Quellen',
+    home_stat_live: 'Live',
+    home_news_title: 'Schlagzeilen',
+    home_news_note: 'Google News · {n} Meldungen',
+    home_news_empty: 'Keine Schlagzeilen geladen.',
+    home_news_all: 'Auf Google News öffnen',
+    home_quakes_title: 'Erdbeben · 24 h',
+    home_quakes_note: 'USGS · M ≥ 4,5',
+    home_quakes_empty: 'Keine starken Erdbeben (M ≥ 4,5) in den letzten 24 Stunden.',
+    home_quakes_count: '{n} Beben ab M 4,5 in 24 Stunden',
+    home_as_of: 'Stand {time}',
+    home_source: 'Quelle: {source}',
+    home_countries_title: 'Alle Länder',
+    home_countries_lead: 'Nach Region gruppiert – jedes Land öffnet seinen Steckbrief.',
+
+    country_back: 'Zur Weltkarte',
+    country_locator: 'Lage',
+    country_facts_title: 'Steckbrief',
+    country_facts_note: 'REST Countries · Datenstand {date}',
+    country_fact_capital: 'Hauptstadt',
+    country_fact_region: 'Region',
+    country_fact_population: 'Bevölkerung',
+    country_fact_area: 'Fläche',
+    country_fact_currency: 'Währung',
+    country_fact_languages: 'Sprachen',
+    country_fact_timezones: 'Zeitzonen',
+    country_fact_calling: 'Telefonvorwahl',
+    country_fact_driving: 'Straßenverkehr',
+    country_fact_un: 'UN-Mitglied',
+    country_fact_maps: 'Karten',
+    country_fact_maps_google: 'Google Maps',
+    country_fact_maps_osm: 'OpenStreetMap',
+    country_timezones_more: '+{n} weitere',
+    country_driving_left: 'links',
+    country_driving_right: 'rechts',
+    country_yes: 'Ja',
+    country_no: 'Nein',
+    country_pop_source: 'World Bank, {year}',
+
+    economy_title: 'Wirtschaft',
+    economy_note: 'World Bank · Stand {date}',
+    economy_chart_title: 'BIP-Entwicklung',
+    economy_chart_note: 'Nominal, in US-Dollar · {from}–{to}',
+    economy_no_data: 'Für dieses Land liegen keine Wirtschaftsdaten der Weltbank vor.',
+    economy_fx_title: 'Wechselkurs',
+    economy_fx_note: 'EZB-Referenzkurse via Frankfurter · {date}',
+    economy_fx_unit: '1 {base} =',
+    economy_source_note: 'Quelle: World Bank Open Data',
+
+    weather_title: 'Wetter',
+    weather_note: 'Open-Meteo · {place} · {time}',
+    weather_now: 'Jetzt',
+    weather_feels: 'Gefühlt',
+    weather_humidity: 'Luftfeuchte',
+    weather_wind: 'Wind',
+    weather_tomorrow: 'Morgen',
+    weather_error: 'Wetterdaten sind gerade nicht erreichbar.',
+
+    about_title: 'Über das Land',
+    about_note: 'Wikipedia · {lang}',
+    about_read: 'Auf Wikipedia lesen',
+    about_error: 'Kein Wikipedia-Artikel geladen.',
+    about_fallback: 'Kein Artikel in dieser Sprache – englische Fassung.',
+
+    quakes_title: 'Erdbeben',
+    quakes_note: 'USGS · M ≥ 4,5 · 7 Tage',
+    quakes_empty: 'Keine Erdbeben ab M 4,5 in den letzten 7 Tagen im oder nahe dem Land.',
+    quakes_inside: 'im Land',
+    quakes_distance: '≈ {km} km',
+    quakes_count: '{n} Beben',
+    quakes_error: 'Erdbebendaten sind gerade nicht erreichbar.',
+
+    news_title: 'Nachrichten',
+    news_note: 'Google News · {n} Meldungen · {time}',
+    news_empty: 'Keine Nachrichten gefunden.',
+    news_error: 'Nachrichten sind gerade nicht erreichbar.',
+    news_open: 'Meldung öffnen',
+    sources_title: 'Quellen dieser Seite',
+    sources_link: 'Alle Quellen & Lizenzen',
+    skip_link: 'Zum Inhalt springen',
+    weather_today: 'Heute',
+    quakes_depth: '{km} km tief',
+    country_not_found: 'Land nicht gefunden.',
+    page_not_found_title: 'Seite nicht gefunden',
+    to_home: 'Zur Weltkarte',
+
+    sources_page_title: 'Quellen & Lizenzen',
+    sources_page_lead:
+      'Alle Zahlen stammen aus offenen Quellen. Jede Quelle ist an ihrem Modul genannt; hier stehen Zweck, Lizenz und Link.',
+    sources_col_name: 'Quelle',
+    sources_col_purpose: 'Wofür',
+    sources_col_license: 'Lizenz',
+    sources_col_url: 'Link',
+    sources_snapshot: 'Gebündelter Datenstand: {date}',
+
+    about_page_title: 'Über WeltAtlas',
+    about_p1:
+      'WeltAtlas ist ein selbst gehosteter Weltatlas im Stil einer Strategiekarte: jedes Land mit Steckbrief, Wirtschaft, Wetter, Erdbeben und Nachrichten. Die Idee und das Vorbild stammen von WorldHub (worldhub.earth); dieses Projekt ist ein eigenständiger Nachbau für den privaten Betrieb im eigenen Netz.',
+    about_p2:
+      'Die Live-Daten kommen von World Bank Open Data, Wikipedia, Open-Meteo, USGS Earthquake Hazards und Google News RSS; Wechselkurse von Frankfurter (EZB). Die Karte ist ein gebündelter Natural-Earth-Datensatz (1:110 Mio.). Der Server fragt die Quellen ab und cached die Antworten (15 Minuten bis 7 Tage), damit die Seite schnell bleibt und die Quellen nicht überlastet werden.',
+    about_p3:
+      'Keine Konten, keine Cookies, kein Tracking. Die Sprache liegt nur im localStorage deines Browsers. Der Browser spricht ausschließlich mit diesem Server – keine Kartenkacheln oder Schriften von Drittanbietern.',
+    about_p4:
+      'Grenzen: Beziehungs-, Konflikt-, Handels-, Flug- und Cyber-Module der Originalseite fehlen. Nachrichten kommen über Google News RSS statt GDELT und werden nur als Überschrift mit Link angezeigt. Für die Richtigkeit und Aktualität der Daten wird keine Gewähr übernommen. Dieses Projekt steht in keiner Verbindung zu WorldHub.',
+    about_p5:
+      'Offline: Was einmal geladen wurde, bleibt als letzter Stand lesbar – vorausgesetzt, die Seite wird über HTTPS oder localhost geöffnet (dort funktioniert der Service Worker). Neue Länder brauchen eine Verbindung zum Server.',
+    about_tech_title: 'Technik',
+    about_tech:
+      'FastAPI (Python) · React + Vite · SQLite-Cache · PWA mit Service Worker · LXC-Container auf Proxmox VE · keine Docker-Abhängigkeit, keine externen Skripte.',
+
+    footer_note: 'Offene Quellen · keine Konten · kein Tracking',
+    footer_map_credit: 'Karte: Natural Earth · Daten: siehe Quellen',
+    footer_version: 'Version {version}',
+
+    region_africa: 'Afrika',
+    region_americas: 'Amerika',
+    region_asia: 'Asien',
+    region_europe: 'Europa',
+    region_oceania: 'Ozeanien',
+    region_antarctic: 'Antarktis',
+
+    meta_suffix: 'WeltAtlas',
+  },
+
+  en: {
+    brand: 'WELTATLAS',
+    tagline: 'Live world atlas',
+    nav_world: 'World',
+    nav_sources: 'Sources',
+    nav_about: 'About',
+    lang_de: 'Deutsch',
+    lang_en: 'English',
+    switch_lang: 'Switch language',
+
+    search_placeholder: 'Search country…',
+    search_aria: 'Search country',
+    search_no_results: 'No country found.',
+    search_hint: 'Type a name or code and press Enter.',
+    install_app: 'Install app',
+
+    offline_banner: 'Offline – showing the last loaded data.',
+    stale_from_cache: 'From the offline cache – last loaded state.',
+    retry: 'Try again',
+    loading: 'Loading…',
+    error_generic: 'Data could not be loaded.',
+    error_not_found: 'This page does not exist.',
+    module_stale: 'Last known state – source currently unreachable.',
+    module_error: 'Source currently unreachable.',
+    module_unavailable: 'No data available.',
+
+    home_eyebrow: 'Live world atlas',
+    home_title: 'The world as a map.',
+    home_lead:
+      'Every country with profile, economy, weather, earthquakes and news – live, at a glance and with sources.',
+    home_map_hint: 'Click a country for its profile',
+    home_stat_countries: 'Countries',
+    home_stat_sources: 'Sources',
+    home_stat_live: 'Live',
+    home_news_title: 'Headlines',
+    home_news_note: 'Google News · {n} stories',
+    home_news_empty: 'No headlines loaded.',
+    home_news_all: 'Open on Google News',
+    home_quakes_title: 'Earthquakes · 24 h',
+    home_quakes_note: 'USGS · M ≥ 4.5',
+    home_quakes_empty: 'No strong earthquakes (M ≥ 4.5) in the last 24 hours.',
+    home_quakes_count: '{n} quakes ≥ M 4.5 in 24 hours',
+    home_as_of: 'As of {time}',
+    home_source: 'Source: {source}',
+    home_countries_title: 'All countries',
+    home_countries_lead: 'Grouped by region – every country opens its profile.',
+
+    country_back: 'Back to world map',
+    country_locator: 'Location',
+    country_facts_title: 'Profile',
+    country_facts_note: 'REST Countries · data as of {date}',
+    country_fact_capital: 'Capital',
+    country_fact_region: 'Region',
+    country_fact_population: 'Population',
+    country_fact_area: 'Area',
+    country_fact_currency: 'Currency',
+    country_fact_languages: 'Languages',
+    country_fact_timezones: 'Time zones',
+    country_fact_calling: 'Calling code',
+    country_fact_driving: 'Drives on',
+    country_fact_un: 'UN member',
+    country_fact_maps: 'Maps',
+    country_fact_maps_google: 'Google Maps',
+    country_fact_maps_osm: 'OpenStreetMap',
+    country_timezones_more: '+{n} more',
+    country_driving_left: 'left',
+    country_driving_right: 'right',
+    country_yes: 'Yes',
+    country_no: 'No',
+    country_pop_source: 'World Bank, {year}',
+
+    economy_title: 'Economy',
+    economy_note: 'World Bank · as of {date}',
+    economy_chart_title: 'GDP trend',
+    economy_chart_note: 'Nominal, in US dollars · {from}–{to}',
+    economy_no_data: 'No World Bank economic data available for this country.',
+    economy_fx_title: 'Exchange rate',
+    economy_fx_note: 'ECB reference rates via Frankfurter · {date}',
+    economy_fx_unit: '1 {base} =',
+    economy_source_note: 'Source: World Bank Open Data',
+
+    weather_title: 'Weather',
+    weather_note: 'Open-Meteo · {place} · {time}',
+    weather_now: 'Now',
+    weather_feels: 'Feels like',
+    weather_humidity: 'Humidity',
+    weather_wind: 'Wind',
+    weather_tomorrow: 'Tomorrow',
+    weather_error: 'Weather data is currently unavailable.',
+
+    about_title: 'About the country',
+    about_note: 'Wikipedia · {lang}',
+    about_read: 'Read on Wikipedia',
+    about_error: 'No Wikipedia article loaded.',
+    about_fallback: 'No article in this language – showing the English version.',
+
+    quakes_title: 'Earthquakes',
+    quakes_note: 'USGS · M ≥ 4.5 · 7 days',
+    quakes_empty: 'No earthquakes ≥ M 4.5 in the last 7 days in or near the country.',
+    quakes_inside: 'in country',
+    quakes_distance: '≈ {km} km',
+    quakes_count: '{n} quakes',
+    quakes_error: 'Earthquake data is currently unavailable.',
+
+    news_title: 'News',
+    news_note: 'Google News · {n} articles · {time}',
+    news_empty: 'No news found.',
+    news_error: 'News is currently unavailable.',
+    news_open: 'Open article',
+    sources_title: 'Sources on this page',
+    sources_link: 'All sources & licenses',
+    skip_link: 'Skip to content',
+    weather_today: 'Today',
+    quakes_depth: '{km} km deep',
+    country_not_found: 'Country not found.',
+    page_not_found_title: 'Page not found',
+    to_home: 'Back to world map',
+
+    sources_page_title: 'Sources & licenses',
+    sources_page_lead:
+      'Every number comes from an open source. Each source is named at its module; purpose, license and link are listed here.',
+    sources_col_name: 'Source',
+    sources_col_purpose: 'Used for',
+    sources_col_license: 'License',
+    sources_col_url: 'Link',
+    sources_snapshot: 'Bundled data snapshot: {date}',
+
+    about_page_title: 'About WeltAtlas',
+    about_p1:
+      'WeltAtlas is a self-hosted world atlas in the style of a strategy map: every country with profile, economy, weather, earthquakes and news. The idea and inspiration come from WorldHub (worldhub.earth); this project is an independent rebuild for private use on your own network.',
+    about_p2:
+      'Live data comes from World Bank Open Data, Wikipedia, Open-Meteo, USGS Earthquake Hazards and Google News RSS; exchange rates from Frankfurter (ECB). The map is a bundled Natural Earth dataset (1:110m). The server queries the sources and caches responses (15 minutes to 7 days) so the site stays fast and the sources are not overloaded.',
+    about_p3:
+      'No accounts, no cookies, no tracking. The language is only stored in your browser’s localStorage. The browser only talks to this server – no map tiles or fonts from third parties.',
+    about_p4:
+      'Limits: the relations, conflict, trade, flight and cyber modules of the original site are not included. News comes from Google News RSS instead of GDELT and is shown as headline plus link only. No warranty for accuracy or timeliness of data. This project is not affiliated with WorldHub.',
+    about_p5:
+      'Offline: anything loaded once stays readable as the last known state – provided the site is opened via HTTPS or localhost (where the service worker works). New countries need a connection to the server.',
+    about_tech_title: 'Technology',
+    about_tech:
+      'FastAPI (Python) · React + Vite · SQLite cache · PWA with service worker · LXC container on Proxmox VE · no Docker dependency, no external scripts.',
+
+    footer_note: 'Open sources · no accounts · no tracking',
+    footer_map_credit: 'Map: Natural Earth · data: see sources',
+    footer_version: 'Version {version}',
+
+    region_africa: 'Africa',
+    region_americas: 'Americas',
+    region_asia: 'Asia',
+    region_europe: 'Europe',
+    region_oceania: 'Oceania',
+    region_antarctic: 'Antarctica',
+
+    meta_suffix: 'WeltAtlas',
+  },
+};
+
+export function t(lang, key, vars) {
+  const dict = T[lang] || T.de;
+  let text = dict[key] ?? T.de[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      text = text.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return text;
+}
+
+export const WIKI_LANG_NAME = {
+  de: { de: 'Deutsch', en: 'Englisch' },
+  en: { de: 'German', en: 'English' },
+};

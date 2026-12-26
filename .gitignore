@@ -1,0 +1,29 @@
+# Laufzeit / Daten
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Frontend
+app/frontend/node_modules/
+app/frontend/dist/
+app/frontend/.vite/
+
+# Lokale Daten & Logs
+/data/
+*.log
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
