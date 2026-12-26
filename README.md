@@ -4,6 +4,12 @@ Ein selbst gehosteter Weltatlas im Stil einer Strategiekarte: Jedes Land öffnet
 
 Vorbild und Idee: [WorldHub](https://worldhub.earth/en/country/au). WeltAtlas ist ein **eigenständiger, schlankerer Nachbau** (Fokus-Kern) für den privaten Betrieb im eigenen Netz – kein Konto, keine Cookies, kein Tracking, keine externen Kartenkacheln oder Schriften zur Laufzeit.
 
+![Vorschaubild der WeltAtlas-Web-UI](docs/preview.png)
+
+| Länderseite (Live) | Mobil (390 px) |
+|---|---|
+| ![Länderseite Australien](docs/preview-country.png) | ![Mobile Startseite](docs/preview-mobile.png) |
+
 > **Hinweis zum Namen:** „WeltBlick" gibt es lokal bereits als Bildschirmschoner-Projekt – daher heißt dieser Atlas **WeltAtlas** (CT `weltatlas`, Port `8794`).
 
 ## Ein-Klick-Installation (Proxmox VE)
@@ -146,7 +152,20 @@ python3 tools/build_data.py
 | Backend-Tests (`.venv/bin/pytest -q harness/test_api.py`) | **21/21 grün** (Cache/Stale/Single-Flight, RSS-Parser, Geo-Distanz, Quake-Filter, World-Bank-/Wetter-Transformation, API, Static/SPA) |
 | UI/PWA/Offline (`harness/ui_check.py`, lokal) | **121/121 grün** (Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430; Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, kein horizontaler Overflow; Suche/Sprachwechsel/Kartenklick/404; Manifest + Icons + Service Worker; Offline-Reload + gecachte Länderseite + klare Meldung für ungecachte Länder) |
 
-**Live-Test auf Proxmox** (wird nach dem Lauf unten ergänzt).
+**Live auf Proxmox VE 9.1.1 getestet (2026-12-26, ProxSmartHome 10.120.1.11):**
+
+- **Frischer Install** über den veröffentlichten One-Liner (`raw.githubusercontent.com/HatchetMan111/WeltAtlasServer/main/install/weltatlas.sh`, HTTP 200, SHA-256 lokal == Remote `9de855d1…`) → **Exit 0**
+- **CT 114 `weltatlas` @ `10.120.1.185:8794`**, Debian 13, `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, 2 vCPU / 2048 MB / 8 GB Disk auf `local` (Thin-Pool `local-lvm` hatte nicht genug Reserve → Storage-Fallback griff), Build `38bb8fd`, 250 Länder
+- `systemctl is-active weltatlas` = `active`; `GET /health` = `200` (`{"status":"ok",…,"countries":250}`); `GET /de/` = `200`
+- Live-API: `GET /api/country/AU?lang=de` = `200` in 0,86 s, alle Module `ok` (Wikipedia, World Bank, Open-Meteo, USGS, Google News, Frankfurter), `population_live` 27.611.026 (2025); `GET /api/world?lang=de` = `200` (34 Schlagzeilen, 7 Erdbeben)
+- **Reboot-Test** (`pct reboot 114`): Service wieder `active`, IP unverändert `10.120.1.185`, `/health` = `200`, `/de/` = `200`, `onboot: 1`, `unprivileged: 1`
+- **Update-Test** (derselbe One-Liner mit `--update`, CTID=114): **Exit 0**, Build `38bb8fd`, **Cache erhalten** (9 Einträge und `cache.sqlite3` vorher/nachher vorhanden), Service + HTTP grün; `--status` = Exit 0 (Service `active`, HTTP `200`)
+- **UI-Check LAN-HTTP** (`harness/ui_check.py --base http://10.120.1.185:8794`): **113/113 grün** – Desktop 1024/1280/1440/1920, Tablet 768, Mobil 320/360/375/390/414/430 px: kein horizontaler Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px, Suche/Sprachwechsel/Kartenklick/404, Manifest + Icons + Meta-Tags, keine Konsolenfehler/4xx
+- **UI/PWA/Offline über SSH-Tunnel** (`http://localhost:18794` → Secure Context): **121/121 grün** – Service Worker aktiv, Deep-Link `/de/country/AU` offline aus dem Cache (inkl. Wirtschaftsdaten), Startseite offline mit gecachten Schlagzeilen, nicht gecachtes Land zeigt klare Meldung statt weißer Seite, API-Cache nur GET ohne Auth; keine JS-Fehler außer dem erwarteten 503 für das ungecachte Land
+- **Vorschaubilder** (echte Live-UI, 2026-12-26): `docs/preview.png` (1440×900, Startseite mit Karte), `docs/preview-country.png` (1440×900, Australien), `docs/preview-mobile.png` (390×844); alle < 300 KB, im README oben eingebunden
+- **PWA-Status:** Manifest, Icons (192/512/maskable, Apple-Touch 180) und Meta-Tags funktionieren auch über LAN-HTTP (iOS „Zum Home-Bildschirm“ als Web-Clip). **Service Worker, Offline-Cache und Chrome-Install-Prompt** laufen nur im Secure Context (HTTPS oder `localhost` per SSH-Tunnel) – im LAN-HTTP-Modus bleibt die App voll nutzbar, aber ohne Offline.
+- **Offline-Status:** teilweise offline – Startseite und zuletzt besuchte Länder bleiben als letzter Stand lesbar (Offline-Banner + Stand-Zeit je Modul), ungecachte Länder brauchen den Server. Kein Sync/Outbox, da keine Nutzerdaten geschrieben werden.
+- **Root-Passwort** wurde bei der Installation generiert und einmal in der Summary ausgegeben (Log auf dem Host: `/root/weltatlas-install-*.log`) – bitte ändern (`pct exec 114 -- chpasswd`).
 
 ## Stolpersteine / Betrieb
 
