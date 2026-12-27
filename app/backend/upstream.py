@@ -431,7 +431,8 @@ class Upstream:
         if not code3:
             return {"status": "error", "error": "Kein ISO3-Code", "source": "worldbank"}
         wb_code = WB_COUNTRY_OVERRIDES.get(country["id"], code3)
-        res = await self._cached(f"wb:{wb_code}", TTL_WORLD_BANK, lambda: self._fetch_wb(wb_code))
+        # v2: Schema mit 12 Indikatoren – alte Cache-Einträge (6 Indikatoren) nicht weiterverwenden
+        res = await self._cached(f"wb2:{wb_code}", TTL_WORLD_BANK, lambda: self._fetch_wb(wb_code))
         fx = await self._fx(country)
         if res["status"] == "error":
             out = {"status": "error", "error": res.get("error"), "source": "worldbank",
@@ -714,9 +715,10 @@ class Upstream:
 
     async def weather_at(self, lat: float, lon: float, place: str, lang: str) -> dict:
         """Wetter + Luftqualität für beliebige Koordinaten (Hauptstadt oder Stadt)."""
+        # v2: Schema mit 7 Tagen, Stundenverlauf und Tages-Regenwahrscheinlichkeit
         w_res, air_res = await asyncio.gather(
             self._cached(
-                f"weather:{lat:.2f}:{lon:.2f}",
+                f"weather2:{lat:.2f}:{lon:.2f}",
                 TTL_WEATHER,
                 lambda: self._fetch_weather(lat, lon),
             ),

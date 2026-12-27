@@ -293,7 +293,7 @@ def test_fetch_wb_parsing(tmp_path):
 
 def test_economy_module_with_fx(tmp_path):
     up = new_upstream("c7.sqlite3")
-    up.cache.write("wb:AUS", {
+    up.cache.write("wb2:AUS", {
         "gdp": [{"year": 2024, "value": 1.7e12}, {"year": 2025, "value": 1.8e12}],
         "gdp_growth": [{"year": 2025, "value": 1.58}],
         "gdp_per_capita": [{"year": 2025, "value": 65368.75}],
@@ -323,7 +323,7 @@ def test_economy_module_error_and_stale(tmp_path):
     # Ohne Cache: worldbank-Fehler, fx separat versucht (schlägt ebenfalls fehl → unavailable)
     assert res["status"] == "error"
     # Mit abgelaufenem Cache: stale mit letztem Stand
-    up.cache.write("wb:AUS", {"gdp": [{"year": 2024, "value": 1.0}]}, 0)
+    up.cache.write("wb2:AUS", {"gdp": [{"year": 2024, "value": 1.0}]}, 0)
     up.cache.write("fx:AUD", {"base": "AUD", "date": "2026-12-24", "rates": {"EUR": 0.6}}, 0)
     res2 = asyncio.run(up.economy(AU, "de"))
     assert res2["status"] == "stale"
@@ -335,7 +335,7 @@ def test_economy_module_error_and_stale(tmp_path):
 def test_weather_normalization(tmp_path):
     up = new_upstream("c9.sqlite3")
     up.cache.write("geo:AU:Canberra", {"name": "Canberra", "lat": -35.28, "lon": 149.13, "country_code": "AU"}, 3600)
-    up.cache.write("weather:-35.28:149.13", {
+    up.cache.write("weather2:-35.28:149.13", {
         "current": {
             "temperature_2m": 21.5, "apparent_temperature": 20.0, "relative_humidity_2m": 50,
             "wind_speed_10m": 5.2, "weather_code": 1, "is_day": 1, "time": "2026-12-27T10:00",
@@ -373,7 +373,7 @@ def test_weather_normalization(tmp_path):
 
 def test_weather_at_city(tmp_path):
     up = new_upstream("c9b.sqlite3")
-    up.cache.write("weather:-33.87:151.21", {
+    up.cache.write("weather2:-33.87:151.21", {
         "current": {"temperature_2m": 25.0, "weather_code": 0, "is_day": 1, "time": "2026-12-27T12:00"},
         "daily": {"time": ["2026-12-27"], "weather_code": [0], "temperature_2m_max": [28.0], "temperature_2m_min": [18.0]},
     }, 3600)
