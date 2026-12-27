@@ -3,13 +3,15 @@
 
   app/backend/data/countries.json   – kompakter Länder-Snapshot (aus dem
                                       REST-Countries-Repo, Datenquelle mledoze/countries)
+  app/backend/data/cities.json      – Top-10-Städte je Land (GeoNames cities15000)
   app/frontend/public/world.geojson – schlanke Natural-Earth-110m-Weltkarte
                                       (Projektion macht das Frontend)
 
-Beide Quellen sind frei: REST Countries steht unter MPL-2.0 (Daten: ODbL),
-Natural Earth ist Public Domain. Der Snapshot wird einmalig gebaut und mit
-ins Repo genommen, damit die App auch ohne Internet startet und die Karte
-sofort da ist (Live-Zahlen kommen zur Laufzeit von World Bank & Co.).
+Alle Quellen sind frei: REST Countries steht unter MPL-2.0 (Daten: ODbL),
+GeoNames unter CC BY 4.0, Natural Earth ist Public Domain. Die Snapshots
+werden einmalig gebaut und mit ins Repo genommen, damit die App auch ohne
+Internet startet und die Karte sofort da ist (Live-Zahlen kommen zur Laufzeit
+von World Bank & Co.).
 
 Aufruf:  python3 tools/build_data.py [--cache-dir /tmp/weltatlas-data]
 """
@@ -19,14 +21,20 @@ import argparse
 import io
 import json
 import math
+import re
 import sys
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COUNTRIES_OUT = ROOT / "app" / "backend" / "data" / "countries.json"
+CITIES_OUT = ROOT / "app" / "backend" / "data" / "cities.json"
 GEO_OUT = ROOT / "app" / "frontend" / "public" / "world.geojson"
 GEO_BACKEND_OUT = ROOT / "app" / "backend" / "data" / "world.geojson"
+
+CITY_SOURCE = "https://download.geonames.org/export/dump/cities15000.zip"
+CITIES_PER_COUNTRY = 10
 
 SOURCES = {
     "countries": [
@@ -76,6 +84,45 @@ SUBREGION_DE = {
     "Western Asia": "Westasien",
     "Western Europe": "Westeuropa",
     "Seven seas (open ocean)": "Weltmeere",
+}
+
+REGION_RU = {
+    "Africa": "Африка",
+    "America": "Америка",
+    "Americas": "Америка",
+    "Antarctic": "Антарктика",
+    "Antarctica": "Антарктика",
+    "Asia": "Азия",
+    "Europe": "Европа",
+    "Oceania": "Океания",
+}
+
+SUBREGION_RU = {
+    "Australia and New Zealand": "Австралия и Новая Зеландия",
+    "Caribbean": "Карибы",
+    "Central America": "Центральная Америка",
+    "Central Asia": "Центральная Азия",
+    "Eastern Africa": "Восточная Африка",
+    "Eastern Asia": "Восточная Азия",
+    "Eastern Europe": "Восточная Европа",
+    "Melanesia": "Меланезия",
+    "Micronesia": "Микронезия",
+    "Middle Africa": "Центральная Африка",
+    "North America": "Северная Америка",
+    "Northern Africa": "Северная Африка",
+    "Northern America": "Северная Америка",
+    "Northern Europe": "Северная Европа",
+    "Polynesia": "Полинезия",
+    "South America": "Южная Америка",
+    "South-Eastern Asia": "Юго-Восточная Азия",
+    "Southeast Asia": "Юго-Восточная Азия",
+    "Southern Africa": "Южная Африка",
+    "Southern Asia": "Южная Азия",
+    "Southern Europe": "Южная Европа",
+    "Western Africa": "Западная Африка",
+    "Western Asia": "Западная Азия",
+    "Western Europe": "Западная Европа",
+    "Seven seas (open ocean)": "Открытый океан",
 }
 
 LANGUAGE_DE = {
@@ -210,6 +257,31 @@ def fetch(urls: list[str], cache: Path, name: str) -> dict:
     raise SystemExit(f"Download fehlgeschlagen für {name}: {last_err}")
 
 
+def fetch_zip_member(urls: list[str], cache: Path, name: str, member: str) -> str:
+    """Lädt eine ZIP-Datei (mit Cache) und liefert den Text des enthaltenen Files."""
+    target = cache / name
+    if not (target.exists() and target.stat().st_size > 100_000):
+        last_err = None
+        for url in urls:
+            try:
+                print(f"  lade {url}")
+                req = urllib.request.Request(url, headers={"User-Agent": "WeltAtlas-DataBuilder/1.1"})
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    raw = resp.read()
+                target.write_bytes(raw)
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                print(f"    fehlgeschlagen: {exc}")
+        else:
+            raise SystemExit(f"Download fehlgeschlagen für {name}: {last_err}")
+    else:
+        print(f"  nutze Cache {target}")
+    with zipfile.ZipFile(target) as zf:
+        with zf.open(member) as fh:
+            return fh.read().decode("utf-8")
+
+
 def flag_emoji(cca2: str) -> str:
     if len(cca2) != 2 or not cca2.isalpha():
         return ""
@@ -308,10 +380,13 @@ def main() -> int:
         tr = c.get("translations") or {}
         de = (tr.get("deu") or {})
         en = (tr.get("eng") or {})
+        ru = (tr.get("rus") or {})
         name_en = (c.get("name") or {}).get("common") or cca2
         name_de = de.get("common") or name_en
+        name_ru = ru.get("common") or name_en
         official_en = (c.get("name") or {}).get("official") or name_en
         official_de = de.get("official") or official_en
+        official_ru = ru.get("official") or official_en
         region_en = c.get("region") or ""
         sub_en = c.get("subregion") or ""
         currencies = []
@@ -345,11 +420,19 @@ def main() -> int:
             "id": cca2,
             "cca3": c.get("cca3") or "",
             "ccn3": c.get("ccn3") or "",
-            "name": {"en": name_en, "de": name_de},
-            "official": {"en": official_en, "de": official_de},
+            "name": {"en": name_en, "de": name_de, "ru": name_ru},
+            "official": {"en": official_en, "de": official_de, "ru": official_ru},
             "capital": (c.get("capital") or [""])[0] if c.get("capital") else "",
-            "region": {"en": region_en, "de": REGION_DE.get(region_en, region_en)},
-            "subregion": {"en": sub_en, "de": SUBREGION_DE.get(sub_en, sub_en)},
+            "region": {
+                "en": region_en,
+                "de": REGION_DE.get(region_en, region_en),
+                "ru": REGION_RU.get(region_en, region_en),
+            },
+            "subregion": {
+                "en": sub_en,
+                "de": SUBREGION_DE.get(sub_en, sub_en),
+                "ru": SUBREGION_RU.get(sub_en, sub_en),
+            },
             "population": c.get("population"),
             "area": c.get("area"),
             "currencies": currencies,
@@ -369,11 +452,12 @@ def main() -> int:
             "translations": {
                 "deu": de.get("common") or "",
                 "eng": en.get("common") or name_en,
+                "rus": ru.get("common") or name_ru,
             },
         })
 
     payload = {
-        "asOf": "2026-12-26",
+        "asOf": "2026-12-27",
         "source": {
             "id": "restcountries",
             "name": "REST Countries (Snapshot)",
@@ -394,6 +478,69 @@ def main() -> int:
     print(f"  {len(features)} Karten-Features → {GEO_OUT} + {GEO_BACKEND_OUT} ({GEO_OUT.stat().st_size // 1024} KB)")
     matched = sum(1 for f in features if f["id"] in known)
     print(f"  Karten-Features mit ISO-Code: {matched}/{len(features)}; BBoxen: {len(bboxes)}")
+
+    # ── GeoNames: Top-Städte je Land ────────────────────────────────────────
+    print("3) GeoNames cities15000")
+    text = fetch_zip_member([CITY_SOURCE], cache, "cities15000.zip", "cities15000.txt")
+    cyr_re = re.compile(r"[А-Яа-яЁё]")
+    by_country: dict[str, list[dict]] = {}
+    seen_ids: set[str] = set()
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 18 or parts[6] != "P":
+            continue
+        cc = (parts[8] or "").upper()
+        if cc not in known:
+            continue
+        try:
+            pop = int(parts[14] or 0)
+            lat = float(parts[4])
+            lon = float(parts[5])
+        except ValueError:
+            continue
+        if pop <= 0:
+            continue
+        alts = []
+        for a in (parts[3] or "").split(","):
+            a = a.strip()
+            if 2 <= len(a) <= 40 and cyr_re.search(a) and a not in alts:
+                alts.append(a)
+                if len(alts) >= 12:
+                    break
+        gid = parts[0]
+        if gid in seen_ids:
+            continue
+        seen_ids.add(gid)
+        by_country.setdefault(cc, []).append({
+            "name": parts[1],
+            "ascii": parts[2],
+            "lat": round(lat, 4),
+            "lon": round(lon, 4),
+            "pop": pop,
+            "tz": parts[17] or "",
+            "alt": alts,
+        })
+    cities_out: dict[str, list[dict]] = {}
+    total_cities = 0
+    for cc, items in sorted(by_country.items()):
+        items.sort(key=lambda x: x["pop"], reverse=True)
+        top = items[:CITIES_PER_COUNTRY]
+        cities_out[cc] = top
+        total_cities += len(top)
+    cities_payload = {
+        "asOf": "2026-12-27",
+        "source": {
+            "id": "geonames",
+            "name": "GeoNames (cities15000)",
+            "url": "https://www.geonames.org/",
+            "license": "CC BY 4.0",
+        },
+        "count": total_cities,
+        "cities": cities_out,
+    }
+    CITIES_OUT.parent.mkdir(parents=True, exist_ok=True)
+    CITIES_OUT.write_text(json.dumps(cities_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"  {total_cities} Städte in {len(cities_out)} Ländern → {CITIES_OUT} ({CITIES_OUT.stat().st_size // 1024} KB)")
     return 0
 
 

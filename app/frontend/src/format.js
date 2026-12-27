@@ -1,6 +1,6 @@
-/* Zahlen-, Datums- und Textformatierung für DE/EN */
+/* Zahlen-, Datums- und Textformatierung für DE/EN/RU */
 
-const LOCALES = { de: 'de-DE', en: 'en-US' };
+const LOCALES = { de: 'de-DE', en: 'en-US', ru: 'ru-RU' };
 
 export function localeOf(lang) {
   return LOCALES[lang] || LOCALES.de;
@@ -74,6 +74,83 @@ export function fmtRate(lang, value) {
     return new Intl.NumberFormat(localeOf(lang), { maximumSignificantDigits: 4 }).format(n);
   }
   return new Intl.NumberFormat(localeOf(lang), { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+}
+
+/** Wert eines Weltbank-Indikators / Kartenmodus nach Einheit formatieren. */
+export function fmtUnit(lang, unit, value, compact = false) {
+  if (value == null || Number.isNaN(Number(value))) return '–';
+  const v = Number(value);
+  switch (unit) {
+    case 'usd_compact':
+      return fmtUsdCompact(lang, v);
+    case 'usd':
+      return fmtUsd(lang, v);
+    case 'pct_signed':
+      return fmtPct(lang, v, true);
+    case 'pct':
+      return fmtPct(lang, v);
+    case 'count_compact':
+      return fmtCompact(lang, v, 1);
+    case 'count':
+      return fmtNumber(lang, v, { maximumFractionDigits: 0 });
+    case 'years':
+      return fmtNumber(lang, v, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    case 'tons':
+      return compact
+        ? `${fmtNumber(lang, v, { maximumFractionDigits: 1 })} t`
+        : `${fmtNumber(lang, v, { maximumFractionDigits: 2 })} t`;
+    default:
+      return compact ? fmtCompact(lang, v, 1) : fmtNumber(lang, v);
+  }
+}
+
+let dnCache = {};
+function displayName(type, locale, code) {
+  try {
+    if (typeof Intl === 'undefined' || !Intl.DisplayNames) return '';
+    const key = `${type}:${locale}`;
+    if (!dnCache[key]) dnCache[key] = new Intl.DisplayNames([locale], { type });
+    const out = dnCache[key].of(code);
+    return out && out.toLowerCase() !== String(code).toLowerCase() ? out : '';
+  } catch {
+    return '';
+  }
+}
+
+function capitalize(text) {
+  return text ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : text;
+}
+
+/** Währungsname: Backend-Namen (DE/EN) bzw. Intl.DisplayNames für Russisch. */
+export function currencyName(lang, cur) {
+  if (!cur) return '';
+  if (lang === 'ru' && cur.code) {
+    const n = displayName('currency', 'ru', cur.code);
+    if (n) return capitalize(n);
+  }
+  return cur.name?.[lang] || cur.name?.en || cur.code || '';
+}
+
+/** Sprachname: Backend-Namen (DE/EN) bzw. Intl.DisplayNames für Russisch. */
+export function languageName(lang, l) {
+  if (!l) return '';
+  if (lang === 'ru' && l.code) {
+    const n = displayName('language', 'ru', l.code);
+    if (n) return capitalize(n);
+  }
+  return l.name?.[lang] || l.name?.en || l.code || '';
+}
+
+/** Europäischer AQI (Open-Meteo) → i18n-Schlüssel. */
+export function aqiLevelKey(aqi) {
+  if (aqi == null || Number.isNaN(Number(aqi))) return '';
+  const v = Number(aqi);
+  if (v <= 20) return 'aqi_good';
+  if (v <= 40) return 'aqi_fair';
+  if (v <= 60) return 'aqi_moderate';
+  if (v <= 80) return 'aqi_poor';
+  if (v <= 100) return 'aqi_very_poor';
+  return 'aqi_extremely_poor';
 }
 
 export function fmtArea(lang, value) {

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../i18n.js';
+import { fmtNumber, fmtUnit } from '../format.js';
 
 const W = 1000;
 const H = 520;
@@ -6,6 +8,9 @@ const LAT_MAX = 80;
 const MERC_TOP = Math.log(Math.tan(Math.PI / 4 + (LAT_MAX * Math.PI) / 360));
 const MERC_BOT = Math.log(Math.tan(Math.PI / 4 + (-LAT_MAX * Math.PI) / 360));
 const Y_SPAN = MERC_TOP - MERC_BOT;
+
+// Sequenzielle Farbskala für die Choroplethen-Karte (dunkel → orange)
+const CHORO_COLORS = ['#17332a', '#1f4635', '#295e42', '#3a774e', '#5f9156', '#a79a4b', '#e39a3c'];
 
 function project(lon, lat) {
   const clamped = Math.max(-LAT_MAX, Math.min(LAT_MAX, lat));
@@ -38,6 +43,58 @@ function geomToPath(geom) {
   return d;
 }
 
+/** Quantil-Skala über alle vorhandenen Werte eines Indikators. */
+function buildScale(values) {
+  const nums = Object.values(values || {})
+    .map((v) => Number(v?.value))
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (!nums.length) return null;
+  const thresholds = [];
+  for (let i = 1; i < CHORO_COLORS.length; i += 1) {
+    const idx = Math.min(nums.length - 1, Math.floor((i / CHORO_COLORS.length) * nums.length));
+    thresholds.push(nums[idx]);
+  }
+  return {
+    min: nums[0],
+    max: nums[nums.length - 1],
+    colorFor(v) {
+      if (!Number.isFinite(v)) return null;
+      let idx = 0;
+      while (idx < thresholds.length && v >= thresholds[idx]) idx += 1;
+      return CHORO_COLORS[Math.min(idx, CHORO_COLORS.length - 1)];
+    },
+  };
+}
+
+/** Tag/Nacht-Grenze (Terminator) für einen Zeitpunkt berechnen. */
+function nightOverlay(date) {
+  const rad = Math.PI / 180;
+  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const doy = (date.getTime() - start) / 86400000;
+  const decl = -23.44 * Math.cos(rad * (360 / 365.24) * (doy + 10));
+  const hours = date.getUTCHours() + date.getUTCMinutes() / 60;
+  const lonSun = -(hours - 12) * 15;
+  const tanDecl = Math.tan(rad * decl);
+  const pts = [];
+  for (let lon = -180; lon <= 180; lon += 3) {
+    let lat;
+    if (Math.abs(tanDecl) < 1e-4) {
+      lat = decl >= 0 ? -80 : 80;
+    } else {
+      lat = Math.atan(-Math.cos(rad * (lon - lonSun)) / tanDecl) / rad;
+    }
+    lat = Math.max(-80, Math.min(80, lat));
+    pts.push(project(lon, lat));
+  }
+  const south = decl >= 0;
+  const edgeY = south ? H : 0;
+  const d =
+    pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('') +
+    `L${W} ${edgeY}L0 ${edgeY}Z`;
+  return { d, sun: project(lonSun, decl) };
+}
+
 let geoCache = null;
 let geoPromise = null;
 
@@ -68,12 +125,16 @@ export default function WorldMap({
   clickable = null,
   marker = null,
   countries = null,
+  choropleth = null,
+  quakeLayer = null,
+  showNight = false,
   ariaLabel = 'Weltkarte',
   className = '',
 }) {
   const [geo, setGeo] = useState(geoCache);
   const [error, setError] = useState(false);
   const [hover, setHover] = useState(null);
+  const [now, setNow] = useState(() => new Date());
   const wrapRef = useRef(null);
 
   useEffect(() => {
@@ -90,6 +151,13 @@ export default function WorldMap({
       cancelled = true;
     };
   }, [geo]);
+
+  useEffect(() => {
+    if (!showNight) return undefined;
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(id);
+  }, [showNight]);
 
   const paths = useMemo(() => {
     if (!geo?.features) return [];
@@ -127,6 +195,9 @@ export default function WorldMap({
     return out;
   }, [countries, paths]);
 
+  const scale = useMemo(() => (choropleth?.values ? buildScale(choropleth.values) : null), [choropleth]);
+  const night = useMemo(() => (showNight ? nightOverlay(now) : null), [showNight, now]);
+
   const graticule = useMemo(() => {
     const lons = [];
     for (let lon = -150; lon <= 150; lon += 30) lons.push(lon);
@@ -135,13 +206,24 @@ export default function WorldMap({
     return { lons, lats };
   }, []);
 
-  function handleHover(item, event) {
+  function valueExtra(id) {
+    if (!choropleth) return '';
+    if (!choropleth.values) {
+      if (choropleth.error) return t(lang, 'map_error');
+      return t(lang, 'loading');
+    }
+    const cv = choropleth.values[id];
+    if (!cv) return t(lang, 'map_no_data');
+    return `${fmtUnit(lang, choropleth.unit, cv.value)} · ${cv.year}`;
+  }
+
+  function handleHover(item, event, extra = undefined) {
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect) return;
     const x = Math.max(8, Math.min(event.clientX - rect.left + 14, rect.width - 150));
     const y = Math.max(8, event.clientY - rect.top - 34);
     const name = item.name || (lang === 'de' ? item.name_de : item.name_en);
-    setHover({ id: item.id, name, x, y });
+    setHover({ id: item.id, name, extra: extra ?? '', x, y });
   }
 
   let markerNode = null;
@@ -163,6 +245,8 @@ export default function WorldMap({
       </g>
     );
   }
+
+  const quakeItems = quakeLayer?.items || [];
 
   return (
     <div className={`worldmap ${className}`} ref={wrapRef}>
@@ -197,6 +281,8 @@ export default function WorldMap({
           <g className="wm-countries">
             {paths.map((p) => {
               const isClickable = Boolean(onSelect) && (!clickable || clickable.has(p.id));
+              const cv = choropleth?.values?.[p.id];
+              const fill = scale && cv ? scale.colorFor(Number(cv.value)) : null;
               const cls = [
                 'wm-country',
                 selected === p.id ? 'is-selected' : '',
@@ -210,10 +296,11 @@ export default function WorldMap({
                   key={p.id}
                   d={p.d}
                   className={cls}
+                  style={fill ? { fill } : undefined}
                   fillRule="evenodd"
                   onClick={isClickable ? () => onSelect(p.id) : undefined}
-                  onMouseEnter={isClickable ? (e) => handleHover(p, e) : undefined}
-                  onMouseMove={isClickable ? (e) => handleHover(p, e) : undefined}
+                  onMouseEnter={isClickable ? (e) => handleHover(p, e, valueExtra(p.id)) : undefined}
+                  onMouseMove={isClickable ? (e) => handleHover(p, e, valueExtra(p.id)) : undefined}
                   onMouseLeave={isClickable ? () => setHover(null) : undefined}
                 >
                   <title>{lang === 'de' ? p.name_de : p.name_en}</title>
@@ -225,6 +312,8 @@ export default function WorldMap({
             <g className="wm-dots">
               {dots.map((d) => {
                 const isClickable = Boolean(onSelect) && (!clickable || clickable.has(d.id));
+                const cv = choropleth?.values?.[d.id];
+                const fill = scale && cv ? scale.colorFor(Number(cv.value)) : null;
                 const cls = [
                   'wm-dot',
                   selected === d.id ? 'is-selected' : '',
@@ -237,14 +326,48 @@ export default function WorldMap({
                     key={d.id}
                     className={cls}
                     onClick={isClickable ? () => onSelect(d.id) : undefined}
-                    onMouseEnter={isClickable ? (e) => handleHover(d, e) : undefined}
-                    onMouseMove={isClickable ? (e) => handleHover(d, e) : undefined}
+                    onMouseEnter={isClickable ? (e) => handleHover(d, e, valueExtra(d.id)) : undefined}
+                    onMouseMove={isClickable ? (e) => handleHover(d, e, valueExtra(d.id)) : undefined}
                     onMouseLeave={isClickable ? () => setHover(null) : undefined}
                   >
                     <circle className="wm-dot-hit" cx={d.x} cy={d.y} r="7" />
-                    <circle className="wm-dot-core" cx={d.x} cy={d.y} r="2.1" />
+                    <circle className="wm-dot-core" cx={d.x} cy={d.y} r="2.1" style={fill ? { fill } : undefined} />
                     <title>{d.name}</title>
                   </g>
+                );
+              })}
+            </g>
+          )}
+          {night && (
+            <g className="wm-night-layer" aria-hidden="true">
+              <path className="wm-night" d={night.d} />
+              <circle className="wm-sun-glow" cx={night.sun[0]} cy={night.sun[1]} r="14" />
+              <circle className="wm-sun-core" cx={night.sun[0]} cy={night.sun[1]} r="3.2" />
+            </g>
+          )}
+          {quakeItems.length > 0 && (
+            <g className="wm-quakes">
+              {quakeItems.map((q) => {
+                const [qx, qy] = project(Number(q.lon), Number(q.lat));
+                const r = Math.max(2.6, Math.min(11, 2.6 + (Number(q.mag) - 4.5) * 2.6));
+                const magTxt = fmtNumber(lang, q.mag, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                const qname = `${q.place || '–'} · M ${magTxt}`;
+                const onEnter = (e) => handleHover({ id: `q-${q.id}`, name: qname }, e);
+                return (
+                  <a
+                    key={q.id || `${q.time}-${qx}-${qy}`}
+                    className={`wm-quake${q.mag >= 6 ? ' is-strong' : ''}`}
+                    href={q.url || undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onMouseEnter={onEnter}
+                    onMouseMove={onEnter}
+                    onMouseLeave={() => setHover(null)}
+                  >
+                    <circle className="wm-quake-hit" cx={qx} cy={qy} r={r + 5} />
+                    <circle className="wm-quake-core" cx={qx} cy={qy} r={r} />
+                    <title>{qname}</title>
+                  </a>
                 );
               })}
             </g>
@@ -254,7 +377,33 @@ export default function WorldMap({
       )}
       {hover && geo && (
         <div className="wm-tooltip" style={{ left: `${hover.x}px`, top: `${hover.y}px` }} aria-hidden="true">
-          {hover.name}
+          <span className="wm-tooltip-name">{hover.name}</span>
+          {hover.extra ? <span className="wm-tooltip-extra">{hover.extra}</span> : null}
+        </div>
+      )}
+      {geo && choropleth && (
+        <div className="wm-legend" aria-hidden="true">
+          <span className="wm-legend-title">
+            {choropleth.label}
+            {choropleth.year ? ` · ${t(lang, 'map_year', { year: choropleth.year })}` : ''}
+          </span>
+          {scale ? (
+            <span className="wm-legend-scale">
+              <span>{fmtUnit(lang, choropleth.unit, scale.min, true)}</span>
+              <span
+                className="wm-legend-bar"
+                style={{ background: `linear-gradient(90deg, ${CHORO_COLORS.join(', ')})` }}
+              />
+              <span>{fmtUnit(lang, choropleth.unit, scale.max, true)}</span>
+            </span>
+          ) : (
+            <span className="wm-legend-note">
+              {choropleth.error ? t(lang, 'map_error') : t(lang, 'loading')}
+            </span>
+          )}
+          <span className="wm-legend-nodata">
+            <i /> {t(lang, 'map_no_data')}
+          </span>
         </div>
       )}
     </div>

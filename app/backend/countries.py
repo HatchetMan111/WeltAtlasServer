@@ -27,10 +27,16 @@ class CountryStore:
     def all(self) -> list[dict]:
         return list(self._items)
 
+    @staticmethod
+    def _loc(mapping: dict | None, lang: str, fallback: str = "") -> str:
+        if not mapping:
+            return fallback
+        return mapping.get(lang) or mapping.get("en") or fallback
+
     def list_for_frontend(self, lang: str) -> list[dict]:
         out = []
         for c in self._items:
-            name = c["name"].get(lang) or c["name"]["en"]
+            name = self._loc(c["name"], lang, c["id"])
             latlng = c.get("latlng") or [None, None]
             out.append(
                 {
@@ -39,7 +45,7 @@ class CountryStore:
                     "name_en": c["name"]["en"],
                     "flag": c.get("flagEmoji", ""),
                     "capital": c.get("capital", ""),
-                    "region": (c.get("region") or {}).get(lang) or (c.get("region") or {}).get("en", ""),
+                    "region": self._loc(c.get("region"), lang),
                     "population": c.get("population"),
                     "area": c.get("area"),
                     "lat": latlng[0],
@@ -49,22 +55,22 @@ class CountryStore:
         out.sort(key=lambda x: (x["name"].casefold()))
         return out
 
-    @staticmethod
-    def public(country: dict[str, Any], lang: str) -> dict[str, Any]:
+    @classmethod
+    def public(cls, country: dict[str, Any], lang: str) -> dict[str, Any]:
         """Lokalisierten Steckbrief für die API bauen."""
-        name = country["name"].get(lang) or country["name"]["en"]
+        name = cls._loc(country["name"], lang, country["id"])
         return {
             "id": country["id"],
             "cca3": country.get("cca3", ""),
             "name": name,
             "name_en": country["name"]["en"],
-            "official": (country.get("official") or {}).get(lang) or (country.get("official") or {}).get("en", ""),
+            "official": cls._loc(country.get("official"), lang),
             "flag": country.get("flagEmoji", ""),
             "flag_url": country.get("flagSvg", ""),
             "capital": country.get("capital", ""),
-            "region": (country.get("region") or {}).get(lang) or "",
+            "region": cls._loc(country.get("region"), lang),
             "region_en": (country.get("region") or {}).get("en", ""),
-            "subregion": (country.get("subregion") or {}).get(lang) or "",
+            "subregion": cls._loc(country.get("subregion"), lang),
             "population": country.get("population"),
             "area": country.get("area"),
             "currency": (country.get("currencies") or [None])[0],

@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../appContext.js';
 import { useApi } from '../api.js';
 import { t } from '../i18n.js';
 import { fmtDateTime, fmtRelative } from '../format.js';
+import { useFavorites, useRecent } from '../favorites.js';
 import WorldMap from '../components/WorldMap.jsx';
 import CountrySearch from '../components/CountrySearch.jsx';
 import ModuleCard from '../components/ModuleCard.jsx';
@@ -17,14 +18,104 @@ function groupByRegion(countries, lang = 'de') {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(c);
   }
-  const locale = lang === 'en' ? 'en' : 'de';
+  const locale = lang === 'en' ? 'en' : lang === 'ru' ? 'ru' : 'de';
   return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], locale));
+}
+
+function FavChips({ items, lang }) {
+  return (
+    <ul className="fav-list">
+      {items.map((c) => (
+        <li key={c.id}>
+          <Link className="fav-chip" to={`/${lang}/country/${c.id}`}>
+            <span className="fav-flag" aria-hidden="true">
+              {c.flag}
+            </span>
+            <span>{c.name}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FavoritesBar({ lang, countries }) {
+  const [favIds] = useFavorites();
+  const recentIds = useRecent();
+  const [offline, setOffline] = useState({ busy: false, msg: '', done: 0, total: 0 });
+
+  const byId = useMemo(() => new Map(countries.map((c) => [c.id, c])), [countries]);
+  const favs = favIds.map((id) => byId.get(id)).filter(Boolean);
+  const recents = recentIds
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .filter((c) => !favIds.includes(c.id));
+
+  if (!favs.length && !recents.length) return null;
+
+  async function saveOffline() {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
+      setOffline({ busy: false, msg: t(lang, 'fav_offline_secure'), done: 0, total: 0 });
+      return;
+    }
+    setOffline({ busy: true, msg: '', done: 0, total: favs.length });
+    let ok = 0;
+    for (let i = 0; i < favs.length; i += 1) {
+      try {
+        const res = await fetch(`/api/country/${favs[i].id}?lang=${lang}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) ok += 1;
+      } catch {
+        /* weiter mit dem nächsten Land */
+      }
+      setOffline({ busy: i + 1 < favs.length, msg: '', done: i + 1, total: favs.length });
+    }
+    setOffline({ busy: false, msg: t(lang, 'fav_offline_done', { n: ok }), done: 0, total: 0 });
+  }
+
+  return (
+    <section className="wrap fav-section" aria-labelledby="fav-title">
+      <div className="fav-head">
+        <h2 id="fav-title" className="fav-title">
+          {t(lang, 'fav_title')}
+        </h2>
+        {favs.length > 0 && (
+          <button type="button" className="btn-ghost fav-offline-btn" onClick={saveOffline} disabled={offline.busy}>
+            {offline.busy
+              ? t(lang, 'fav_offline_progress', { done: offline.done, total: offline.total })
+              : t(lang, 'fav_offline')}
+          </button>
+        )}
+      </div>
+      {favs.length > 0 && <FavChips items={favs} lang={lang} />}
+      {recents.length > 0 && (
+        <div className="fav-recent">
+          <span className="fav-recent-label">{t(lang, 'fav_recent')}</span>
+          <FavChips items={recents} lang={lang} />
+        </div>
+      )}
+      {offline.msg && (
+        <p className="fav-msg" role="status">
+          {offline.msg}
+        </p>
+      )}
+    </section>
+  );
 }
 
 export default function HomePage() {
   const { lang, countries, countryIds } = useApp();
   const navigate = useNavigate();
   const { data, loading, error, fromCache, reload } = useApi(`/api/world?lang=${lang}`);
+
+  const [mapMode, setMapMode] = useState('standard');
+  const [layer, setLayer] = useState(null);
+  const [showNight, setShowNight] = useState(false);
+
+  const meta = useApi(`/api/map?lang=${lang}`);
+  const indicator = useApi(mapMode === 'standard' ? null : `/api/map/${mapMode}?lang=${lang}`);
+  const quakeData = useApi(layer ? `/api/layers/quakes?window=${layer}&lang=${lang}` : null);
 
   useEffect(() => {
     document.title = `WeltAtlas – ${t(lang, 'tagline')}`;
@@ -33,6 +124,21 @@ export default function HomePage() {
   const news = data?.news;
   const quakes = data?.quakes;
   const regions = useMemo(() => groupByRegion(countries, lang), [countries, lang]);
+  const mapMeta = meta.data?.indicators || [];
+
+  const modeMeta = mapMeta.find((i) => i.key === mapMode);
+  const choropleth =
+    mapMode === 'standard'
+      ? null
+      : {
+          label: modeMeta?.short || indicator.data?.short || mapMode,
+          unit: indicator.data?.unit || modeMeta?.unit || '',
+          values: indicator.data?.values || null,
+          year: indicator.data?.max_year || null,
+          error: Boolean(indicator.error || indicator.data?.status === 'error'),
+        };
+  const quakeLayer = layer && quakeData.data ? { items: quakeData.data.items || [] } : null;
+
   const goCountry = (id) => navigate(`/${lang}/country/${id}`);
 
   return (
@@ -46,11 +152,62 @@ export default function HomePage() {
           <p className="hero-hint">{t(lang, 'home_map_hint')}</p>
         </div>
         <div className="hero-map-wrap">
+          <div className="map-controls">
+            <label className="map-mode">
+              <span>{t(lang, 'map_mode_label')}</span>
+              <select
+                value={mapMode}
+                onChange={(event) => setMapMode(event.target.value)}
+                aria-label={t(lang, 'map_mode_aria')}
+              >
+                <option value="standard">{t(lang, 'map_mode_standard')}</option>
+                {mapMeta.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.short}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="map-layers" role="group" aria-label={t(lang, 'map_layer_label')}>
+              <button
+                type="button"
+                className={layer === 'day' ? 'is-active' : ''}
+                aria-pressed={layer === 'day'}
+                onClick={() => setLayer(layer === 'day' ? null : 'day')}
+              >
+                {t(lang, 'map_layer_quakes_day')}
+              </button>
+              <button
+                type="button"
+                className={layer === 'week' ? 'is-active' : ''}
+                aria-pressed={layer === 'week'}
+                onClick={() => setLayer(layer === 'week' ? null : 'week')}
+              >
+                {t(lang, 'map_layer_quakes_week')}
+              </button>
+              <button
+                type="button"
+                className={showNight ? 'is-active' : ''}
+                aria-pressed={showNight}
+                onClick={() => setShowNight((v) => !v)}
+              >
+                {t(lang, 'map_layer_night')}
+              </button>
+            </div>
+            {layer && (
+              <p className="map-layer-hint" role="status">
+                {quakeData.error ? t(lang, 'map_quakes_error') : t(lang, 'map_layer_quake_hint')}
+              </p>
+            )}
+          </div>
           <WorldMap
             lang={lang}
             onSelect={goCountry}
             clickable={countryIds}
             countries={countries}
+            choropleth={choropleth}
+            quakeLayer={quakeLayer}
+            showNight={showNight}
             ariaLabel={t(lang, 'home_map_hint')}
           />
           <div className="hero-stats" aria-hidden="true">
@@ -59,7 +216,7 @@ export default function HomePage() {
               <span className="stat-label">{t(lang, 'home_stat_countries')}</span>
             </div>
             <div className="stat">
-              <span className="stat-num">8</span>
+              <span className="stat-num">9</span>
               <span className="stat-label">{t(lang, 'home_stat_sources')}</span>
             </div>
             <div className="stat">
@@ -71,6 +228,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <FavoritesBar lang={lang} countries={countries} />
 
       <section className="wrap live-grid" aria-label={t(lang, 'home_news_title')}>
         <ModuleCard

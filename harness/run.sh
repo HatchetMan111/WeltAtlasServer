@@ -66,6 +66,10 @@ make_existing_ct() { # <id> <name> [status] [port] [cores] [memory]
   echo "${6:-2048}" > "$STATE/ct-$1.memory"
 }
 
+set_existing_https() { # <id> <mode> [domain]
+  printf 'HTTPS_MODE=%s\nHTTPS_DOMAIN=%s\n' "$2" "${3:-}" > "$STATE/ct-$1.env"
+}
+
 # ── Mock-Binaries ───────────────────────────────────────────────────────────
 cat > "$BIN/pct" <<'MOCK'
 #!/usr/bin/env bash
@@ -140,12 +144,20 @@ case "$cmd" in
   exec)
     id="${1:-}"; shift || true; [[ "${1:-}" == "--" ]] && shift
     join="$*"
+    if [[ "$join" == *"bash -s"* ]]; then : > "$STATE/ct-$id.env"; fi
     for a in "$@"; do
       case "$a" in
-        APP_PORT=*) echo "${a#APP_PORT=}" > "$STATE/ct-$id.port" ;;
+        APP_PORT=*) echo "${a#APP_PORT=}" > "$STATE/ct-$id.port"; echo "$a" >> "$STATE/ct-$id.env" ;;
+        APP_IP=*|HTTPS_MODE=*|HTTPS_DOMAIN=*) echo "$a" >> "$STATE/ct-$id.env" ;;
       esac
     done
     case "$join" in
+      *"cat /etc/weltatlas/https.conf"*)
+        mode="$(sed -n 's/^HTTPS_MODE=//p' "$STATE/ct-$id.env" 2>/dev/null | tail -n1)"
+        dom="$(sed -n 's/^HTTPS_DOMAIN=//p' "$STATE/ct-$id.env" 2>/dev/null | tail -n1)"
+        if [[ -n "$mode" && "$mode" != "off" ]]; then
+          printf 'mode=%s\ndomain=%s\n' "$mode" "$dom"
+        fi ;;
       *"ip -4 -o addr"*)
         ip="$(cat "$STATE/ct-$id.ip" 2>/dev/null || echo 10.120.1.77)"
         echo "2: eth0    inet ${ip}/24 scope global eth0" ;;
@@ -429,6 +441,66 @@ reset_state
 make_existing_ct 120 anderer running
 run_case "Hostname-Suche prüft nur die Namensspalte" 1 env bash "$UNDER_TEST" --status --hostname running
 expect_contains "Status-Spalte 'running' zählt nicht als Name" "Kein Container"
+
+# HTTPS über Caddy
+reset_state
+run_case "install mit --https (interne CA)" 0 env CTID=109 CT_PASSWORD=testpass bash "$UNDER_TEST" --non-interactive --https
+expect_file_contains "HTTPS_MODE=internal an Inner-Script" "$STATE/ct-109.env" "HTTPS_MODE=internal"
+expect_file_contains "APP_IP an Inner-Script" "$STATE/ct-109.env" "APP_IP=10.120.1.77"
+expect_contains "Summary HTTPS-URL" "https://10.120.1.77/"
+expect_contains "Summary Root-CA-Hinweis" "/etc/caddy/root-ca.crt"
+expect_file_contains "HTTPS-Healthcheck (curl -k)" "$STATE/curl.log" "https://10.120.1.77/health"
+INNER="$(cat "$STATE/inner-109.sh" 2>/dev/null || true)"
+if [[ "$INNER" == *"tls internal"* && "$INNER" == *"caddy validate"* && "$INNER" == *"reverse_proxy 127.0.0.1:"* && "$INNER" == *"https.conf"* ]]; then
+  pass "Inner-Script enthält Caddy-Konfiguration"
+else
+  fail "Caddy-Konfiguration fehlt im Inner-Script"
+fi
+if [[ "$(cat "$STATE/inner-109.syntax" 2>/dev/null)" == "syntax-ok" ]]; then
+  pass "Inner-Script (HTTPS) syntaktisch gültig"
+else
+  fail "Inner-Script Syntaxfehler (HTTPS)" "$(cat "$STATE/inner-109.syntax.err" 2>/dev/null)"
+fi
+
+reset_state
+run_case "install mit --domain atlas.example.org" 0 env CTID=109 CT_PASSWORD=testpass bash "$UNDER_TEST" --non-interactive --domain atlas.example.org
+expect_file_contains "HTTPS_MODE=domain" "$STATE/ct-109.env" "HTTPS_MODE=domain"
+expect_file_contains "HTTPS_DOMAIN gesetzt" "$STATE/ct-109.env" "HTTPS_DOMAIN=atlas.example.org"
+expect_contains "Summary Domain-URL" "https://atlas.example.org/"
+expect_file_contains "ACME-Healthcheck" "$STATE/curl.log" "https://atlas.example.org/health"
+expect_not_contains "keine ACME-Warnung im Erfolgsfall" "antwortet noch nicht"
+
+reset_state
+run_case "ungültige --domain" 1 env CTID=109 CT_PASSWORD=testpass bash "$UNDER_TEST" --non-interactive --domain falsch
+expect_contains "Domain-Validierung" "Ungültige Domain"
+
+reset_state
+make_existing_ct 109 weltatlas running 8794
+set_existing_https 109 internal ""
+run_case "Update übernimmt vorhandenes HTTPS (interne CA)" 0 env bash "$UNDER_TEST" --update
+expect_contains "HTTPS-Übernahme gemeldet" "Vorhandenes HTTPS übernommen: interne CA"
+expect_file_contains "Inner-Script behält HTTPS_MODE=internal" "$STATE/ct-109.env" "HTTPS_MODE=internal"
+expect_contains "Summary zeigt HTTPS" "https://10.120.1.77/"
+
+reset_state
+make_existing_ct 109 weltatlas running 8794
+set_existing_https 109 domain "atlas.example.org"
+run_case "Update übernimmt vorhandenes HTTPS (Domain)" 0 env bash "$UNDER_TEST" --update
+expect_contains "Domain-Übernahme gemeldet" "Vorhandenes HTTPS übernommen: atlas.example.org"
+expect_file_contains "Inner-Script behält HTTPS_MODE=domain" "$STATE/ct-109.env" "HTTPS_MODE=domain"
+
+reset_state
+make_existing_ct 109 weltatlas running 8794
+set_existing_https 109 internal ""
+run_case "Update mit --no-https deaktiviert HTTPS" 0 env bash "$UNDER_TEST" --update --no-https
+expect_file_contains "Inner-Script HTTPS_MODE=off" "$STATE/ct-109.env" "HTTPS_MODE=off"
+expect_not_contains "Summary ohne HTTPS-Zeile" "HTTPS     :"
+
+reset_state
+make_existing_ct 109 weltatlas running 8794
+set_existing_https 109 internal ""
+run_case "Status zeigt vorhandenes HTTPS" 0 env bash "$UNDER_TEST" --status
+expect_contains "Status HTTPS-Zeile" "HTTPS     : https://10.120.1.77/ (Caddy, interne CA)"
 
 reset_state
 make_existing_ct 109 weltatlas running

@@ -9,6 +9,7 @@ SOURCES: dict[str, dict] = {
         "purpose": {
             "de": "Steckbrief: Name, Hauptstadt, Region, Fläche, Sprachen, Zeitzonen, Währung",
             "en": "Profile: name, capital, region, area, languages, timezones, currency",
+            "ru": "Профиль: название, столица, регион, площадь, языки, часовые пояса, валюта",
         },
         "url": "https://restcountries.com/",
         "repo": "https://github.com/restcountries/restcountries",
@@ -23,6 +24,7 @@ SOURCES: dict[str, dict] = {
         "purpose": {
             "de": "Weltkarte (Ländergrenzen, 1:110 Mio.)",
             "en": "World map (country borders, 1:110m)",
+            "ru": "Карта мира (границы стран, 1:110 млн)",
         },
         "url": "https://www.naturalearthdata.com/",
         "license": "Public Domain",
@@ -30,12 +32,27 @@ SOURCES: dict[str, dict] = {
         "attribution": "Natural Earth",
         "redistribution": "public-domain",
     },
+    "geonames": {
+        "id": "geonames",
+        "name": "GeoNames (cities15000)",
+        "purpose": {
+            "de": "Städte: größte Städte je Land mit Einwohnerzahl und Koordinaten",
+            "en": "Cities: largest cities per country with population and coordinates",
+            "ru": "Города: крупнейшие города стран с населением и координатами",
+        },
+        "url": "https://www.geonames.org/",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "attribution": "GeoNames.org",
+        "redistribution": "attribution",
+    },
     "worldbank": {
         "id": "worldbank",
         "name": "World Bank Open Data",
         "purpose": {
-            "de": "Wirtschaft: BIP, Wachstum, BIP pro Kopf, Inflation, Arbeitslosigkeit, Bevölkerung",
-            "en": "Economy: GDP, growth, GDP per capita, inflation, unemployment, population",
+            "de": "Wirtschaft: BIP, Wachstum, BIP pro Kopf, Inflation, Arbeitslosigkeit, Bevölkerung, Lebenserwartung, CO₂, Internet, F&E, Leistungsbilanz, Exporte; Karten-Modi",
+            "en": "Economy: GDP, growth, GDP per capita, inflation, unemployment, population, life expectancy, CO₂, internet, R&D, current account, exports; map modes",
+            "ru": "Экономика: ВВП, рост, ВВП на душу населения, инфляция, безработица, население, продолжительность жизни, CO₂, интернет, НИОКР, счёт текущих операций, экспорт; режимы карты",
         },
         "url": "https://data.worldbank.org/",
         "license": "CC BY 4.0",
@@ -46,7 +63,11 @@ SOURCES: dict[str, dict] = {
     "wikipedia": {
         "id": "wikipedia",
         "name": "Wikipedia (Wikimedia REST API)",
-        "purpose": {"de": "Kurzbeschreibung des Landes", "en": "Country summary"},
+        "purpose": {
+            "de": "Kurzbeschreibung des Landes",
+            "en": "Country summary",
+            "ru": "Краткое описание страны",
+        },
         "url": "https://www.wikipedia.org/",
         "license": "CC BY-SA 4.0",
         "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
@@ -57,8 +78,9 @@ SOURCES: dict[str, dict] = {
         "id": "openmeteo",
         "name": "Open-Meteo",
         "purpose": {
-            "de": "Wetter: aktuell und 4-Tage-Vorhersage für die Hauptstadt",
-            "en": "Weather: current conditions and 4-day forecast for the capital",
+            "de": "Wetter: aktuell, 7-Tage-Vorhersage, Stundenverlauf, Luftqualität (AQI, UV, Feinstaub) für Hauptstadt und Städte",
+            "en": "Weather: current conditions, 7-day forecast, hourly outlook, air quality (AQI, UV, particulate matter) for capital and cities",
+            "ru": "Погода: текущая, прогноз на 7 дней, почасовой ход, качество воздуха (AQI, УФ, частицы) для столицы и городов",
         },
         "url": "https://open-meteo.com/",
         "license": "CC BY 4.0",
@@ -70,8 +92,9 @@ SOURCES: dict[str, dict] = {
         "id": "usgs",
         "name": "USGS Earthquake Hazards Program",
         "purpose": {
-            "de": "Erdbeben: M ≥ 4,5 der letzten 7 Tage im und nahe dem Land",
-            "en": "Earthquakes: M ≥ 4.5 in the last 7 days in or near the country",
+            "de": "Erdbeben: M ≥ 4,5 der letzten 7 Tage im und nahe dem Land; Karten-Layer 24 h / 7 Tage",
+            "en": "Earthquakes: M ≥ 4.5 in the last 7 days in or near the country; map layer 24 h / 7 days",
+            "ru": "Землетрясения: M ≥ 4,5 за 7 дней в стране и рядом; слой карты 24 ч / 7 дней",
         },
         "url": "https://earthquake.usgs.gov/",
         "license": "Public Domain (US-Bundesbehörde)",
@@ -83,8 +106,9 @@ SOURCES: dict[str, dict] = {
         "id": "googlenews",
         "name": "Google News RSS",
         "purpose": {
-            "de": "Schlagzeilen zum Land und Weltnachrichten (nur Überschriften und Links)",
-            "en": "Headlines about the country and world news (headlines and links only)",
+            "de": "Schlagzeilen zum Land und Weltnachrichten (nur Überschriften und Links), auch als RSS-Feed",
+            "en": "Headlines about the country and world news (headlines and links only), also as RSS feed",
+            "ru": "Заголовки о стране и новости мира (только заголовки и ссылки), также в RSS-ленте",
         },
         "url": "https://news.google.com/",
         "license": "Google-News-Nutzungsbedingungen (persönlicher Feed)",
@@ -98,6 +122,7 @@ SOURCES: dict[str, dict] = {
         "purpose": {
             "de": "Wechselkurse der Landeswährung",
             "en": "Exchange rates of the national currency",
+            "ru": "Курсы валют национальной валюты",
         },
         "url": "https://frankfurter.dev/",
         "license": "MIT (Code) / EZB-Referenzkurse",
@@ -111,6 +136,7 @@ SOURCES: dict[str, dict] = {
 SOURCE_ORDER = [
     "restcountries",
     "naturalearth",
+    "geonames",
     "worldbank",
     "wikipedia",
     "openmeteo",

@@ -12,6 +12,7 @@
 #  Mit Optionen (hinter dem schließenden Anführungszeichen):
 #    ... " --id 109 --cores 2 --memory 2048 --rootfs 8 --port 8794
 #    ... " --update | --status | --uninstall --yes | --non-interactive | --debug
+#    ... " --https | --domain atlas.example.org | --no-https
 #
 #  Nicht-interaktiv (Automation):
 #    CTID=109 CPU=2 RAM=2048 DISK=8 CT_PASSWORD=geheim \
@@ -27,6 +28,13 @@ APP_SLUG="weltatlas"
 PORT_EXPLICIT=0
 if [[ -n "${PORT:-}" || -n "${APP_PORT:-}" ]]; then PORT_EXPLICIT=1; fi
 APP_PORT="${PORT:-${APP_PORT:-8794}}"
+
+# HTTPS über Caddy: "" = nicht gesetzt (Neuanlage aus, Update übernimmt Bestand),
+# "internal" = interne CA (--https), "domain" = ACME (--domain NAME), "off" = aus (--no-https).
+HTTPS_MODE=""
+HTTPS_DOMAIN="${HTTPS_DOMAIN:-}"
+HTTPS_EXPLICIT=0
+if [[ -n "${HTTPS_DOMAIN}" ]]; then HTTPS_MODE="domain"; HTTPS_EXPLICIT=1; fi
 REPO_OWNER="HatchetMan111"
 REPO_NAME="WeltAtlasServer"
 REPO_BRANCH="main"
@@ -139,6 +147,9 @@ Optionen:
   --ip CIDR           Statische IP inkl. Prefix, z. B. 10.120.1.60/24 (Default: DHCP)
   --gateway IP        Gateway für die statische IP
   --port PORT         Web-Port (Default: ${APP_PORT})
+  --https             HTTPS über Caddy mit interner CA (Port 443, Root-CA wird im CT abgelegt)
+  --domain NAME       HTTPS über Caddy mit ACME-Zertifikat für NAME (DNS + Port 80/443 nötig)
+  --no-https          HTTPS-Reverse-Proxy entfernen/deaktivieren
   --tz ZEITZONE       Zeitzone im Container (Default: ${TZ_NAME})
   --password PW       Root-Passwort des Containers (leer = generieren, wird angezeigt)
   --unprivileged      Unprivilegierter Container (Default)
@@ -150,7 +161,7 @@ Optionen:
   -h, --help          Diese Hilfe
 
 Umgebungsvariablen: CTID CPU RAM DISK STORAGE TEMPLATE_STORAGE BRIDGE
-                    STATIC_IP GATEWAY CT_PASSWORD UNPRIV PORT TZ
+                    STATIC_IP GATEWAY CT_PASSWORD UNPRIV PORT TZ HTTPS_DOMAIN
 EOF
 }
 
@@ -193,6 +204,9 @@ parse_args() {
       --ip)               need_val "$1" "$#"; CT_IP="$2"; shift 2 ;;
       --gateway)          need_val "$1" "$#"; CT_GATEWAY="$2"; shift 2 ;;
       --port)             need_val "$1" "$#"; APP_PORT="$2"; PORT_EXPLICIT=1; shift 2 ;;
+      --https)            HTTPS_MODE="internal"; HTTPS_EXPLICIT=1; shift ;;
+      --domain|--https-domain) need_val "$1" "$#"; HTTPS_MODE="domain"; HTTPS_DOMAIN="$2"; HTTPS_EXPLICIT=1; shift 2 ;;
+      --no-https)         HTTPS_MODE="off"; HTTPS_EXPLICIT=1; shift ;;
       --tz)               need_val "$1" "$#"; TZ_NAME="$2"; shift 2 ;;
       --password)         need_val "$1" "$#"; CT_PASSWORD="$2"; shift 2 ;;
       --unprivileged)     CT_UNPRIV=1; shift ;;
@@ -274,6 +288,12 @@ validate_settings() {
   if ! [[ "$CT_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || (( ${#CT_HOSTNAME} > 63 )); then
     msg_err "Ungültiger Hostname: '${CT_HOSTNAME}' (klein, a-z0-9 und Bindestriche)."
     exit 1
+  fi
+  if [[ "$HTTPS_MODE" == "domain" ]]; then
+    if [[ -z "$HTTPS_DOMAIN" || ! "$HTTPS_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ || "$HTTPS_DOMAIN" != *.* || "$HTTPS_DOMAIN" == *..* ]]; then
+      msg_err "Ungültige Domain: '${HTTPS_DOMAIN}' (z. B. atlas.example.org erwartet)."
+      exit 1
+    fi
   fi
 }
 
@@ -469,6 +489,37 @@ adopt_existing_port() {
   fi
 }
 
+detect_existing_https() {
+  local conf="" mode="" domain=""
+  conf=$(pct exec "$CT_ID" -- cat "/etc/${APP_SLUG}/https.conf" 2>/dev/null || true)
+  mode=$(printf '%s\n' "$conf" | sed -n 's/^mode=//p' | head -n1)
+  domain=$(printf '%s\n' "$conf" | sed -n 's/^domain=//p' | head -n1)
+  printf '%s\n%s\n' "$mode" "$domain"
+}
+
+# Bei --update/--status ohne HTTPS-Option die vorhandene Caddy-Konfiguration übernehmen.
+adopt_existing_https() {
+  if (( HTTPS_EXPLICIT )); then return 0; fi
+  local info mode domain
+  info=$(detect_existing_https)
+  mode=$(printf '%s\n' "$info" | sed -n '1p')
+  domain=$(printf '%s\n' "$info" | sed -n '2p')
+  case "$mode" in
+    internal)
+      HTTPS_MODE="internal"
+      msg_info "Vorhandenes HTTPS übernommen: interne CA (mit --no-https abschaltbar)"
+      ;;
+    domain)
+      if [[ -n "$domain" ]]; then
+        HTTPS_MODE="domain"
+        HTTPS_DOMAIN="$domain"
+        msg_info "Vorhandenes HTTPS übernommen: ${domain} (mit --no-https abschaltbar)"
+      fi
+      ;;
+    *) : ;;
+  esac
+}
+
 # ── Container-Erstellung ────────────────────────────────────────────────────
 create_container() {
   CURRENT_STAGE="Container-Erstellung"
@@ -538,8 +589,13 @@ wait_for_container() {
 # ── App-Installation im Container (auch für --update) ───────────────────────
 run_inner_install() {
   CURRENT_STAGE="${1:-App-Installation}"
+  local https_mode="${HTTPS_MODE:-off}"
+  [[ "$https_mode" == "off" || -z "$https_mode" ]] && https_mode="off"
   pct exec "$CT_ID" -- env \
     APP_PORT="$APP_PORT" \
+    APP_IP="$CT_IP_RESOLVED" \
+    HTTPS_MODE="$https_mode" \
+    HTTPS_DOMAIN="${HTTPS_DOMAIN:-}" \
     REPO_URL="$REPO_URL" \
     REPO_REF="$REPO_BRANCH" \
     INSTALL_DIR="$INSTALL_DIR" \
@@ -633,6 +689,70 @@ sed -i "s|__PORT__|${APP_PORT}|g; s|__BUILD__|${BUILD_ID}|g" "/etc/systemd/syste
 systemctl daemon-reload
 systemctl enable "$APP_SLUG" >/dev/null
 systemctl restart "$APP_SLUG"
+
+# Optionaler HTTPS-Reverse-Proxy (Caddy): interne CA oder ACME für eine Domain
+if [[ "${HTTPS_MODE:-off}" == "internal" || "${HTTPS_MODE:-off}" == "domain" ]]; then
+  if ! command -v caddy >/dev/null 2>&1; then
+    echo "[CT] Installiere Caddy"
+    apt_retry apt-get install -y -qq --no-install-recommends caddy
+  fi
+  mkdir -p "/etc/${APP_SLUG}"
+  if [[ "$HTTPS_MODE" == "domain" ]]; then
+    cat > /etc/caddy/Caddyfile <<CADDY
+# generated by ${APP_SLUG} installer (re-run --update to refresh)
+{
+	admin off
+}
+${HTTPS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:${APP_PORT}
+}
+CADDY
+  else
+    if [[ -z "${APP_IP:-}" ]]; then
+      echo "[CT] WARN: APP_IP fehlt – Caddy bekommt keine IP-Adresse, nutze :443" >&2
+    fi
+    cat > /etc/caddy/Caddyfile <<CADDY
+# generated by ${APP_SLUG} installer (re-run --update to refresh)
+{
+	admin off
+}
+https://${APP_IP:-localhost} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:${APP_PORT}
+}
+CADDY
+  fi
+  printf 'mode=%s\ndomain=%s\n' "$HTTPS_MODE" "${HTTPS_DOMAIN:-}" > "/etc/${APP_SLUG}/https.conf"
+  chmod 644 "/etc/${APP_SLUG}/https.conf"
+  caddy validate --config /etc/caddy/Caddyfile >/dev/null
+  systemctl enable caddy >/dev/null
+  systemctl restart caddy
+  if [[ "$HTTPS_MODE" == "internal" ]]; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      ca="/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+      if [[ -f "$ca" ]]; then
+        cp "$ca" /etc/caddy/root-ca.crt
+        chmod 644 /etc/caddy/root-ca.crt
+        break
+      fi
+      sleep 1
+    done
+  fi
+  echo "[CT] Caddy aktiv (${HTTPS_MODE})"
+else
+  if [[ -f "/etc/${APP_SLUG}/https.conf" ]]; then
+    echo "[CT] Entferne HTTPS-Konfiguration"
+    rm -f "/etc/${APP_SLUG}/https.conf"
+    if [[ -f /etc/caddy/Caddyfile ]] && grep -q "generated by ${APP_SLUG} installer" /etc/caddy/Caddyfile; then
+      rm -f /etc/caddy/Caddyfile
+    fi
+    if command -v caddy >/dev/null 2>&1; then
+      systemctl disable --now caddy >/dev/null 2>&1 || true
+    fi
+  fi
+fi
 echo "[CT] Fertig (Build ${BUILD_ID})"
 INNER
 }
@@ -653,6 +773,7 @@ update_script() {
   fi
   wait_for_container
   adopt_existing_port
+  adopt_existing_https
   msg_info "Aktualisiere ${APP_NAME} aus ${REPO_URL} (${REPO_BRANCH}) – Daten in ${DATA_DIR} bleiben erhalten"
   run_inner_install "Update"
   verify
@@ -706,6 +827,37 @@ verify() {
     ok=0
   fi
 
+  if [[ "$HTTPS_MODE" == "internal" ]]; then
+    local https_ok=0
+    for ((i = 1; i <= 20; i++)); do
+      if curl -fsSk --max-time 10 "https://${CT_IP_RESOLVED}${HEALTH_PATH}" >/dev/null 2>&1; then
+        https_ok=1
+        break
+      fi
+      sleep 2
+    done
+    if (( https_ok )); then
+      msg_ok "HTTPS antwortet (interne CA): https://${CT_IP_RESOLVED}${HEALTH_PATH}"
+    else
+      msg_err "HTTPS (Caddy, interne CA) antwortet nach 40 s nicht auf Port 443"
+      ok=0
+    fi
+  elif [[ "$HTTPS_MODE" == "domain" ]]; then
+    local https_ok=0
+    for ((i = 1; i <= 20; i++)); do
+      if curl -fsS --max-time 12 "https://${HTTPS_DOMAIN}${HEALTH_PATH}" >/dev/null 2>&1; then
+        https_ok=1
+        break
+      fi
+      sleep 2
+    done
+    if (( https_ok )); then
+      msg_ok "HTTPS antwortet (ACME): https://${HTTPS_DOMAIN}${HEALTH_PATH}"
+    else
+      msg_warn "HTTPS für ${HTTPS_DOMAIN} antwortet noch nicht – DNS sowie Port 80/443 prüfen; Caddy holt das Zertifikat automatisch nach."
+    fi
+  fi
+
   if (( ! ok )); then
     msg_info "---- Diagnose ----"
     pct exec "$CT_ID" -- systemctl status "$SERVICE_NAME" --no-pager -l || true
@@ -721,6 +873,13 @@ summary() {
   msg_ok "${APP_NAME} wurde erfolgreich installiert."
   printf '  URL       : %shttp://%s:%s/%s\n' "$GN" "${CT_IP_RESOLVED:-<CT-IP>}" "$APP_PORT" "$CL"
   printf '  Beispiel  : %shttp://%s:%s/de/country/AU%s\n' "$GN" "${CT_IP_RESOLVED:-<CT-IP>}" "$APP_PORT" "$CL"
+  if [[ "$HTTPS_MODE" == "domain" ]]; then
+    printf '  HTTPS     : %shttps://%s/%s (Caddy, automatisches ACME-Zertifikat)\n' "$GN" "$HTTPS_DOMAIN" "$CL"
+  elif [[ "$HTTPS_MODE" == "internal" ]]; then
+    printf '  HTTPS     : %shttps://%s/%s (Caddy, interne CA)\n' "$GN" "${CT_IP_RESOLVED:-<CT-IP>}" "$CL"
+    printf '  Root-CA   : /etc/caddy/root-ca.crt im CT – auf Geräten als Zertifizierungsstelle installieren\n'
+    printf '              pct exec %s -- cat /etc/caddy/root-ca.crt > weltatlas-ca.crt\n' "$CT_ID"
+  fi
   local cfg hostname_actual cores memory rootfs storage_info disk_info build_id
   cfg=$(pct config "$CT_ID" 2>/dev/null || true)
   hostname_actual=$(printf '%s\n' "$cfg" | LC_ALL=C awk -F': ' '/^hostname/ {print $2; exit}')
@@ -750,7 +909,7 @@ summary() {
   printf '  Entfernen : CTID=%s %s -- --uninstall --yes\n' "$CT_ID" "$ONE_LINER"
   printf '  Konsole   : pct enter %s\n' "$CT_ID"
   printf '  Hinweis   : PWA/Offline braucht HTTPS oder localhost (LAN-HTTP: Manifest/Icons,\n'
-  printf '              aber kein Service Worker). Details im README.\n'
+  printf '              aber kein Service Worker). Mit --https richtet der Installer Caddy ein.\n'
 }
 
 status_script() {
@@ -760,6 +919,7 @@ status_script() {
   container_running && state="running"
   if [[ "$state" == "running" ]]; then
     adopt_existing_port
+    adopt_existing_https
     pct exec "$CT_ID" -- systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null && svc="active" || true
     ip=$(pct exec "$CT_ID" -- hostname -I 2>/dev/null | tr ' ' '\n' | sed -n '1p') || true
     build_id=$(pct exec "$CT_ID" -- cat "$INSTALL_DIR/.build-id" 2>/dev/null | tr -d '[:space:]' || true)
@@ -775,6 +935,11 @@ status_script() {
   printf '  IP        : %s\n' "${ip:-<keine>}"
   printf '  Build     : %s\n' "${build_id:-<unbekannt>}"
   printf '  HTTP      : %s -> http://%s:%s%s\n' "$http_code" "${ip:-<ip>}" "$APP_PORT" "$HEALTH_PATH"
+  if [[ "$HTTPS_MODE" == "internal" ]]; then
+    printf '  HTTPS     : https://%s/ (Caddy, interne CA)\n' "${ip:-<ip>}"
+  elif [[ "$HTTPS_MODE" == "domain" ]]; then
+    printf '  HTTPS     : https://%s/ (Caddy, ACME)\n' "$HTTPS_DOMAIN"
+  fi
   if [[ "$state" == "running" && "$svc" == "active" ]]; then
     exit 0
   fi

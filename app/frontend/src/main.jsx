@@ -56,15 +56,17 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         // sofort verfügbar ist (danach übernimmt der SW jede Anfrage).
         if (hadController) return;
         const seg = window.location.pathname.split('/').filter(Boolean);
-        const lang = seg[0] === 'en' || seg[0] === 'de' ? seg[0] : 'de';
+        const lang = seg[0] === 'en' || seg[0] === 'de' || seg[0] === 'ru' ? seg[0] : 'de';
         const urls = new Set([
-          // Länderliste + Quellen sind lokal (ohne Upstream) und klein – beide
+          // Länderliste + Quellen sind lokal (ohne Upstream) und klein – alle
           // Sprachen vorhalten, damit Suche/Katalog auch offline nach einem
           // Sprachwechsel funktionieren.
           '/api/countries?lang=de',
           '/api/countries?lang=en',
+          '/api/countries?lang=ru',
           '/api/sources?lang=de',
           '/api/sources?lang=en',
+          '/api/sources?lang=ru',
           `/api/world?lang=${lang}`,
         ]);
         if (seg[1] === 'country' && seg[2]) {

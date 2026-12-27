@@ -7,11 +7,26 @@ import Header from './components/Header.jsx';
 import Footer from './components/Footer.jsx';
 import HomePage from './pages/HomePage.jsx';
 import CountryPage from './pages/CountryPage.jsx';
+import ComparePage from './pages/ComparePage.jsx';
+import CitiesPage from './pages/CitiesPage.jsx';
 import SourcesPage from './pages/SourcesPage.jsx';
 import AboutPage from './pages/AboutPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
-const LANGS = ['de', 'en'];
+const LANGS = ['de', 'en', 'ru'];
+
+function RootRedirect() {
+  let target = 'de';
+  try {
+    const pref = (navigator.languages && navigator.languages[0]) || navigator.language || 'de';
+    const low = pref.toLowerCase();
+    if (low.startsWith('ru')) target = 'ru';
+    else if (low.startsWith('en')) target = 'en';
+  } catch {
+    target = 'de';
+  }
+  return <Navigate to={`/${target}/`} replace />;
+}
 
 function LangRoute() {
   const { lang } = useParams();
@@ -62,10 +77,13 @@ function LangLayout({ lang }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/de/" replace />} />
+      <Route path="/" element={<RootRedirect />} />
       <Route path="/:lang" element={<LangRoute />}>
         <Route index element={<HomePage />} />
         <Route path="country/:code" element={<CountryPage />} />
+        <Route path="compare" element={<ComparePage />} />
+        <Route path="compare/:pair" element={<ComparePage />} />
+        <Route path="cities" element={<CitiesPage />} />
         <Route path="sources" element={<SourcesPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="*" element={<NotFoundPage />} />

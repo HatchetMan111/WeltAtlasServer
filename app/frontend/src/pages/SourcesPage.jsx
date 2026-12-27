@@ -44,7 +44,7 @@ export default function SourcesPage() {
                 </a>
                 {s.license_url ? (
                   <a href={s.license_url} target="_blank" rel="noopener noreferrer">
-                    {lang === 'de' ? 'Lizenz' : 'License'} ↗
+                    {t(lang, 'sources_license_word')} ↗
                   </a>
                 ) : null}
                 {s.repo ? (

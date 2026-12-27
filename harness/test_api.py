@@ -31,7 +31,9 @@ os.environ["WELTATLAS_STATIC_DIR"] = str(DIST)
 sys.path.insert(0, str(ROOT / "app" / "backend"))
 
 from cache import CacheStore  # noqa: E402
+from cities import CityStore  # noqa: E402
 from countries import CountryStore  # noqa: E402
+from feeds import build_rss, news_items, quake_items  # noqa: E402
 from upstream import Upstream, UpstreamError, parse_rss  # noqa: E402
 import main as main_mod  # noqa: E402
 
@@ -65,6 +67,34 @@ def test_country_public_localized():
     assert de["languages"][0]["name"] == "Englisch"
     assert en["languages"][0]["name"] == "English"
     assert de["calling_code"] == "+61"
+
+
+def test_country_public_russian():
+    ru = CountryStore.public(AU, "ru")
+    assert ru["name"] == "Австралия"
+    assert ru["region"] == "Океания"
+    assert ru["subregion"] == "Австралия и Новая Зеландия"
+    assert ru["official"] == "Содружество Австралии"
+    items = COUNTRY_STORE.list_for_frontend("ru")
+    assert next(c for c in items if c["id"] == "AU")["name"] == "Австралия"
+    assert all(c["name"] and c["region"] for c in items)
+
+
+def test_cities_store_search():
+    cities = CityStore()
+    cities.set_countries(COUNTRY_STORE)
+    assert cities.count() >= 1500
+    au = cities.for_country("AU")
+    assert len(au) >= 5 and au[0]["name"] == "Sydney"
+    assert all(c["lat"] and c["lon"] and c["pop"] > 0 for c in au)
+    res = cities.search("Sydney", "de", 5)
+    assert res and res[0]["city"] == "Sydney" and res[0]["country"] == "AU"
+    assert res[0]["country_name"] == "Australien" and res[0]["flag"] == "🇦🇺"
+    ru = cities.search("Москва", "ru", 5)
+    assert ru and ru[0]["country"] == "RU" and ru[0]["city"] == "Moscow"
+    top = cities.search("", "en", 5)
+    assert len(top) == 5 and top[0]["pop"] >= top[1]["pop"]
+    assert cities.search("xqzxyz", "de", 5) == []
 
 
 # ── Cache & Single-Flight ───────────────────────────────────────────────────
@@ -313,16 +343,88 @@ def test_weather_normalization(tmp_path):
         "daily": {
             "time": ["2026-12-27", "2026-12-28"], "weather_code": [1, 61],
             "temperature_2m_max": [25.0, 22.0], "temperature_2m_min": [15.0, 12.0],
+            "precipitation_probability_max": [10, 70],
+        },
+        "hourly": {
+            "time": ["2026-12-27T08:00", "2026-12-27T09:00", "2026-12-27T10:00", "2026-12-27T11:00"],
+            "temperature_2m": [18.0, 19.0, 21.5, 23.0],
+            "weather_code": [1, 1, 1, 2],
+            "precipitation_probability": [5, 5, 10, 20],
         },
     }, 3600)
+    up.cache.write("air:-35.28:149.13", {"current": {"pm2_5": 7.5, "pm10": 12.0, "european_aqi": 22, "uv_index": 6.1, "time": "2026-12-27T10:00"}}, 3600)
     de = asyncio.run(up.weather(AU, "de"))
     assert de["status"] == "ok"
     assert de["place"] == "Canberra"
     assert de["current"]["description"] == "Überwiegend klar"
     assert de["daily"][1]["description"] == "Leichter Regen"
+    assert de["daily"][1]["precip"] == 70
     assert len(de["daily"]) == 2
+    # Stundenverlauf beginnt erst ab der aktuellen Stunde, max. 24 Einträge
+    assert [h["time"] for h in de["hourly"]] == ["2026-12-27T10:00", "2026-12-27T11:00"]
+    assert de["hourly"][0]["temp"] == 21.5 and de["hourly"][1]["precip"] == 20
+    assert de["air"]["status"] == "ok" and de["air"]["european_aqi"] == 22 and de["air"]["uv_index"] == 6.1
     en = asyncio.run(up.weather(AU, "en"))
     assert en["current"]["description"] == "Mainly clear"
+    ru = asyncio.run(up.weather(AU, "ru"))
+    assert ru["current"]["description"] == "Преимущественно ясно"
+    assert en["daily"][1]["description"] == "Slight rain" and ru["daily"][1]["description"] == "Небольшой дождь"
+
+
+def test_weather_at_city(tmp_path):
+    up = new_upstream("c9b.sqlite3")
+    up.cache.write("weather:-33.87:151.21", {
+        "current": {"temperature_2m": 25.0, "weather_code": 0, "is_day": 1, "time": "2026-12-27T12:00"},
+        "daily": {"time": ["2026-12-27"], "weather_code": [0], "temperature_2m_max": [28.0], "temperature_2m_min": [18.0]},
+    }, 3600)
+    up.cache.write("air:-33.87:151.21", {"current": {"european_aqi": 18, "pm2_5": 4.0, "time": "2026-12-27T12:00"}}, 3600)
+    res = asyncio.run(up.weather_at(-33.87, 151.21, "Sydney", "de"))
+    assert res["status"] == "ok" and res["place"] == "Sydney" and res["lat"] == -33.87
+    assert res["air"]["status"] == "ok" and res["air"]["european_aqi"] == 18
+
+
+def test_wb_world_batch_and_meta(tmp_path):
+    up = new_upstream("c9c.sqlite3")
+
+    async def fake_get(url, params=None, headers=None, expect_json=True, timeout=None):
+        assert "country/all/indicator/NY.GDP.PCAP.CD" in url
+        assert params.get("mrnev") == 1
+        return [
+            {"page": 1, "total": 4},
+            [
+                {"countryiso3code": "AUS", "date": "2025", "value": 65000.0},
+                {"countryiso3code": "WLD", "date": "2025", "value": 11000.0},
+                {"countryiso3code": "XKX", "date": "2024", "value": 6200.0},
+                {"countryiso3code": "AUS", "date": "2024", "value": 1.0},
+                {"countryiso3code": "DEU", "date": "2024", "value": None},
+            ],
+        ]
+
+    up._get = fake_get  # type: ignore[method-assign]
+    res = asyncio.run(up.map_indicator("gdp_per_capita", "de"))
+    assert res["status"] == "ok" and res["label"] == "BIP pro Kopf"
+    assert res["values"]["AU"] == {"value": 65000.0, "year": 2025}
+    assert res["values"]["XK"] == {"value": 6200.0, "year": 2024}
+    assert "DE" not in res["values"] and "WLD" not in res["values"]
+    assert res["count"] == 2 and res["min"] == 6200.0 and res["max"] == 65000.0
+    meta = up.map_meta("ru")
+    assert len(meta) == 7 and next(m for m in meta if m["key"] == "gdp_per_capita")["label"] == "ВВП на душу населения"
+    bad = asyncio.run(up.map_indicator("nope", "de"))
+    assert bad["status"] == "error"
+
+
+def test_quakes_layer(tmp_path):
+    up = new_upstream("c9d.sqlite3")
+    now_ms = int(time.time() * 1000)
+    up.cache.write("usgs:week", {"items": [
+        {"id": "q1", "mag": 5.4, "place": "Ort A", "time": now_ms, "tsunami": False, "url": "u1", "lat": -20.0, "lon": 130.0, "depth_km": 10.0},
+        {"id": "q2", "mag": 4.1, "place": "zu schwach", "time": now_ms, "tsunami": False, "url": "u2", "lat": -20.0, "lon": 130.0, "depth_km": 10.0},
+    ]}, 600)
+    res = asyncio.run(up.quakes_layer("week", "de"))
+    assert res["status"] == "ok" and res["window"] == "week" and res["count"] == 1
+    it = res["items"][0]
+    assert it["id"] == "q1" and it["lat"] == -20.0 and it["lon"] == 130.0 and it["mag"] == 5.4
+    assert it["published"].endswith("Z") and it["depth_km"] == 10.0
 
 
 def test_news_module(tmp_path):
@@ -366,25 +468,37 @@ class FakeUpstream:
     async def economy(self, country, lang):
         return {
             "status": "ok", "source": "worldbank", "fetched_at": time.time(),
-            "indicators": {"population": {"latest": {"year": 2025, "value": 123456}, "points": [], "label": "Bevölkerung", "unit": "count"}},
+            "indicators": {"population": {"latest": {"year": 2025, "value": 123456}, "points": [], "label": "Bevölkerung", "unit": "count_compact"}},
             "fx": {"status": "ok", "source": "frankfurter", "base": "AUD", "date": "2026-12-24", "rates": {"EUR": 0.6}},
             "sources": ["worldbank", "frankfurter"],
         }
 
     async def weather(self, country, lang):
-        return {"status": "ok", "source": "openmeteo", "fetched_at": time.time(), "lat": -35.28, "lon": 149.13, "place": "Canberra", "current": {"temperature": 20}, "daily": []}
+        return {"status": "ok", "source": "openmeteo", "fetched_at": time.time(), "lat": -35.28, "lon": 149.13, "place": "Canberra", "current": {"temperature": 20}, "daily": [], "hourly": [], "air": {"status": "ok", "european_aqi": 20}}
+
+    async def weather_at(self, lat, lon, place, lang):
+        return {"status": "ok", "source": "openmeteo", "fetched_at": time.time(), "lat": lat, "lon": lon, "place": place, "current": {"temperature": 22}, "daily": [], "hourly": [], "air": {"status": "ok", "european_aqi": 18}}
 
     async def quakes_country(self, country, lang):
-        return {"status": "error", "source": "usgs", "error": "Quelle gerade nicht erreichbar."}
+        return {"status": "ok", "source": "usgs", "fetched_at": time.time(), "count": 1, "items": [{"id": "q1", "mag": 5.2, "place": "Nähe", "time": 1798296000000, "url": "https://example.org/q1", "lat": -20.0, "lon": 130.0}]}
 
     async def news_country(self, country, lang):
-        return {"status": "ok", "source": "googlenews", "fetched_at": time.time(), "count": 2, "items": [{"title": "A", "url": "https://x/1", "source": "S", "ts": 1}], "query": '"Australien"'}
+        return {"status": "ok", "source": "googlenews", "fetched_at": time.time(), "count": 2, "items": [{"title": "A & B", "url": "https://x/1", "source": "S", "ts": 1798296000}, {"title": "<Zweite>", "url": "https://x/2", "source": "S2", "published": "2026-12-26T12:00:00Z"}], "query": '"Australien"'}
 
     async def news_world(self, lang):
-        return {"status": "ok", "source": "googlenews", "fetched_at": time.time(), "count": 1, "items": [{"title": "W", "url": "https://x/w", "source": "S", "ts": 1}]}
+        return {"status": "ok", "source": "googlenews", "fetched_at": time.time(), "count": 1, "items": [{"title": "W", "url": "https://x/w", "source": "S", "ts": 1798296000}]}
 
     async def quakes_world(self, lang):
-        return {"status": "ok", "source": "usgs", "fetched_at": time.time(), "count": 1, "items": [{"id": "q", "mag": 5.0, "place": "Ort", "time": 1, "url": "u"}]}
+        return {"status": "ok", "source": "usgs", "fetched_at": time.time(), "count": 1, "items": [{"id": "q", "mag": 5.0, "place": "Ort", "time": 1798296000000, "url": "https://example.org/q", "lat": 0.0, "lon": 0.0}]}
+
+    def map_meta(self, lang):
+        return [{"key": "gdp_per_capita", "label": "BIP pro Kopf", "short": "BIP/Kopf", "unit": "usd"}]
+
+    async def map_indicator(self, key, lang):
+        return {"status": "ok", "source": "worldbank", "key": key, "label": "BIP pro Kopf", "short": "BIP/Kopf", "unit": "usd", "values": {"AU": {"value": 65000.0, "year": 2025}}, "count": 1, "min": 65000.0, "max": 65000.0}
+
+    async def quakes_layer(self, window, lang):
+        return {"status": "ok", "source": "usgs", "window": window, "count": 1, "items": [{"id": "q1", "mag": 5.2, "place": "Nähe", "time": 1798296000000, "lat": -20.0, "lon": 130.0, "url": "https://example.org/q1"}]}
 
 
 @pytest.fixture(scope="module")
@@ -420,16 +534,70 @@ def test_api_country_success_and_partial(client):
     assert r.status_code == 200
     body = r.json()
     assert body["country"]["name"] == "Australien"
-    assert body["data_as_of"] == "2026-12-26"
+    assert body["data_as_of"] == "2026-12-27"
     assert body["lang"] == "de"
     assert body["modules"].keys() == {"about", "economy", "weather", "quakes", "news"}
-    assert body["status"] == "partial"  # quakes error im Fake
-    assert body["quakes"]["status"] == "error"
+    assert body["status"] == "ok"
+    assert body["quakes"]["status"] == "ok"
     assert body["country"]["population_live"] == {"value": 123456, "year": 2025, "source": "worldbank"}
+    assert body["cities"]["count"] >= 5 and body["cities"]["items"][0]["name"] == "Sydney"
     ids = [s["id"] for s in body["sources"]]
-    for expected in ["restcountries", "naturalearth", "worldbank", "wikipedia", "openmeteo", "usgs", "googlenews", "frankfurter"]:
+    for expected in ["restcountries", "naturalearth", "geonames", "worldbank", "wikipedia", "openmeteo", "usgs", "googlenews", "frankfurter"]:
         assert expected in ids
     assert body["about"]["extract"] == "Text"
+
+
+def test_api_country_modules_subset(client):
+    r = client.get("/api/country/AU?lang=de&modules=economy,weather")
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body["modules"].keys()) == {"economy", "weather"}
+    assert "news" not in body and "about" not in body
+    assert body["cities"]["count"] >= 5  # Städte sind gebündelt und immer dabei
+    assert body["country"]["population_live"]["value"] == 123456
+
+
+def test_api_new_endpoints(client):
+    r = client.get("/api/map?lang=ru")
+    assert r.status_code == 200 and r.json()["lang"] == "ru" and r.json()["indicators"][0]["key"] == "gdp_per_capita"
+    r2 = client.get("/api/map/gdp_per_capita?lang=de")
+    assert r2.status_code == 200 and r2.json()["values"]["AU"]["value"] == 65000.0
+    assert client.get("/api/map/gibtsnicht").status_code == 404
+    r3 = client.get("/api/layers/quakes?window=week&lang=de")
+    assert r3.status_code == 200 and r3.json()["window"] == "week" and r3.json()["items"][0]["lat"] == -20.0
+    r4 = client.get("/api/city-weather?lat=-33.87&lon=151.21&name=Sydney&lang=de")
+    assert r4.status_code == 200 and r4.json()["place"] == "Sydney" and r4.json()["air"]["european_aqi"] == 18
+    assert client.get("/api/city-weather?lat=999&lon=0").status_code == 422
+    r5 = client.get("/api/cities?q=Москва&lang=ru&limit=5")
+    assert r5.status_code == 200 and r5.json()["items"][0]["city"] == "Moscow" and r5.json()["items"][0]["country_name"] == "Россия"
+    r6 = client.get("/api/cities?lang=de&limit=3")
+    assert r6.status_code == 200 and len(r6.json()["items"]) == 3
+    assert r6.json()["source"][0]["id"] == "geonames"
+
+
+def test_rss_feeds(client):
+    r = client.get("/feed/AU.xml?lang=de")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/rss+xml")
+    xml = r.text
+    assert xml.startswith("<?xml version=\"1.0\"") and "<rss version=\"2.0\"" in xml
+    assert "WeltAtlas – Australien" in xml and "A &amp; B" in xml and "&lt;Zweite&gt;" in xml
+    assert "Erdbeben M 5.2 – Nähe" in xml and "https://example.org/q1" in xml
+    assert "<pubDate>" in xml
+    r_world = client.get("/feed/world.xml?lang=en")
+    assert r_world.status_code == 200 and "World news" in r_world.text
+    assert client.get("/feed/XX.xml").status_code == 404
+    assert client.get("/feed/nope").status_code == 404
+    assert client.get("/feed/AU").status_code == 404  # SPA-Fallback darf Feed-Pfade nicht schlucken
+
+
+def test_build_rss_helpers():
+    news = news_items({"items": [{"title": "T", "url": "https://x/1", "source": "S", "published": "2026-12-26T12:00:00Z"}]})
+    assert news[0]["ts"] is not None and news[0]["guid"] == "news:https://x/1"
+    qs = quake_items({"items": [{"id": "q1", "mag": 4.8, "place": "Ort", "time": 1798296000000, "url": "https://u/1"}]}, "ru")
+    assert qs[0]["title"] == "Землетрясение M 4.8 – Ort" and qs[0]["ts"] == 1798296000.0
+    xml = build_rss(title="X", link="https://x/", description="D", lang="ru", self_url="https://x/feed", items=news + qs)
+    assert "<language>ru-RU</language>" in xml and xml.count("<item>") == 2
 
 
 def test_api_country_lang_fallback_and_404(client):
@@ -454,8 +622,10 @@ def test_api_sources(client):
     r = client.get("/api/sources?lang=de")
     assert r.status_code == 200
     sources = r.json()["sources"]
-    assert len(sources) == 8
+    assert len(sources) == 9
     assert all(s["purpose_text"] and s["url"] and s["license"] for s in sources)
+    ru = client.get("/api/sources?lang=ru").json()["sources"]
+    assert next(s for s in ru if s["id"] == "geonames")["purpose_text"].startswith("Города")
 
 
 def test_static_and_spa_fallback(client):

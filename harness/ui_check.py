@@ -86,7 +86,7 @@ INPUTS_JS = """() => [...document.querySelectorAll('input, select, textarea')]
   .map(el => ({cls: (el.className || '').toString().slice(0, 40), size: parseFloat(getComputedStyle(el).fontSize)}))"""
 
 TOUCH_JS = """() => {
-  const els = [...document.querySelectorAll('button, .nav-link, .back-link, .country-link, .source-chip, .btn-retry, .search-input')];
+  const els = [...document.querySelectorAll('button, .nav-link, .back-link, .country-link, .source-chip, .btn-retry, .search-input, .btn-ghost, .fav-chip')];
   const small = [];
   for (const el of els) {
     const cs = getComputedStyle(el);
@@ -191,6 +191,20 @@ def main() -> int:
         and ("192x192", "any") in sizes and ("512x512", "any") in sizes and ("512x512", "maskable") in sizes,
         manifest)
 
+    # Neue Daten-Endpunkte (RSS-Feed + Städte)
+    st_feed, ct_feed, body_feed = http_get(f"{base}/feed/AU.xml?lang=de")
+    add("GET /feed/AU.xml = 200 (RSS mit Items)", st_feed == 200 and "rss+xml" in ct_feed
+        and b"<rss" in body_feed and b"<item>" in body_feed, f"{st_feed} {ct_feed}")
+    st_c, ct_c, body_c = http_get(f"{base}/api/cities?q=Moscow&lang=de&limit=3")
+    try:
+        cities_json = json.loads(body_c)
+    except Exception:
+        cities_json = {}
+    add("GET /api/cities liefert Treffer", st_c == 200 and cities_json.get("items")
+        and cities_json["items"][0]["city"] == "Moscow", f"{st_c} {cities_json.get('count')}")
+    st_feed_missing, _, _ = http_get(f"{base}/feed/XX.xml")
+    add("GET /feed/XX.xml = 404", st_feed_missing == 404, st_feed_missing)
+
     # ── 2. Funktion + Desktop 1440 ─────────────────────────────────────────
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -214,6 +228,41 @@ def main() -> int:
         n_quakes = page.locator(".quake-item").count()
         add("Startseite: Live-Module (News + Beben)", n_news >= 3 and (n_quakes >= 1 or page.locator(".card-quakes .empty").count() == 1), f"news={n_news} quakes={n_quakes}")
         add("Startseite: Karte gerendert (SVG-Pfade)", page.locator(".wm-country").count() >= 170, page.locator(".wm-country").count())
+        add("Startseite: Karten-Steuerung (Modus + 3 Layer)", page.locator(".map-mode select").count() == 1 and page.locator(".map-layers button").count() == 3, page.locator(".map-layers button").count())
+
+        # Choropleth-Modus + Tooltip mit Kennzahl
+        page.select_option(".map-mode select", "gdp_per_capita")
+        page.wait_for_selector(".wm-legend-bar", timeout=30000)
+        page.wait_for_timeout(700)
+        legend_txt = page.inner_text(".wm-legend").lower()
+        styled = page.evaluate("() => [...document.querySelectorAll('.wm-country')].filter(p => p.style.fill).length")
+        add("Choropleth: Legende (BIP/Kopf + Jahr)", "bip/kopf" in legend_txt and "daten" in legend_txt, legend_txt.replace("\n", " | ")[:90])
+        add("Choropleth: Länderflächen eingefärbt (≥ 150)", styled >= 150, styled)
+        dots_styled = page.evaluate("() => [...document.querySelectorAll('.wm-dot-core')].filter(p => p.style.fill).length")
+        add("Choropleth: Kartenpunkte eingefärbt (≥ 20)", dots_styled >= 20, dots_styled)
+        page.locator(".wm-country").filter(has=page.locator("title", has_text="Australien")).first.dispatch_event(
+            "mousemove", {"clientX": 900, "clientY": 600}
+        )
+        page.wait_for_timeout(300)
+        tip = page.inner_text(".wm-tooltip") if page.locator(".wm-tooltip").count() else ""
+        add("Choropleth: Tooltip zeigt Wert + Jahr", "Australien" in tip and "$" in tip and "2025" in tip, tip.replace("\n", " | "))
+        page.select_option(".map-mode select", "standard")
+        page.wait_for_timeout(400)
+        add("Standard-Modus entfernt die Legende", page.locator(".wm-legend").count() == 0)
+
+        # Erdbeben-Layer 24 h + Tag/Nacht-Terminator
+        page.click(".map-layers button:nth-child(1)")
+        page.wait_for_selector(".wm-quake", timeout=20000)
+        add("Karten-Layer: Erdbeben 24 h (≥ 1 Punkt)", page.locator(".wm-quake").count() >= 1, page.locator(".wm-quake").count())
+        add("Karten-Layer: Hinweis sichtbar", "kreisgröße" in page.inner_text(".map-layer-hint").lower(), page.inner_text(".map-layer-hint"))
+        page.click(".map-layers button:nth-child(3)")
+        page.wait_for_timeout(400)
+        add("Karten-Layer: Tag/Nacht-Terminator + Sonne", page.locator(".wm-night").count() == 1 and page.locator(".wm-sun-core").count() == 1)
+        page.click(".map-layers button:nth-child(1)")
+        page.click(".map-layers button:nth-child(3)")
+        page.wait_for_timeout(300)
+        add("Karten-Layer wieder ausblendbar", page.locator(".wm-quake").count() == 0 and page.locator(".wm-night").count() == 0)
+
         add("Startseite: keine Konsolenfehler", not console_errors, console_errors[:3])
         add("Startseite: keine 4xx/5xx-Antworten", not bad_responses, bad_responses[:5])
         shot(page, "home-1440")
@@ -258,9 +307,41 @@ def main() -> int:
         add("Suche: Enter öffnet Länderseite", "/country/au" in page.url.lower() and "Australien" in page.inner_text(".country-title"), page.url)
         add("Länderseite: Titel gesetzt", "Australien" in page.title(), page.title())
         cards = page.locator(".country-grid .card").count()
-        add("Länderseite: 7 Modulkarten", cards >= 7, cards)
+        add("Länderseite: 8 Modulkarten", cards == 8, cards)
         ind = page.locator(".ind").count()
-        add("Länderseite: Wirtschafts-Indikatoren", ind >= 4, ind)
+        add("Länderseite: Wirtschafts-Indikatoren (≥ 6)", ind >= 6, ind)
+        page.click(".ind-more summary")
+        page.wait_for_timeout(250)
+        more_ind = page.locator(".ind-more .ind").count()
+        add("Länderseite: weitere Indikatoren (≥ 4)", more_ind >= 4, more_ind)
+        chart_opts = page.locator(".chart-select option").count()
+        add("Länderseite: Chart-Auswahl (≥ 8 Kennzahlen)", chart_opts >= 8, chart_opts)
+        page.select_option(".chart-select", "life_expectancy")
+        page.wait_for_timeout(400)
+        add("Länderseite: Chart-Wechsel auf Lebenserwartung", "lebenserwartung" in page.inner_text(".chart-note").lower(), page.inner_text(".chart-note"))
+        weather_days = page.locator(".weather-days li").count()
+        add("Länderseite: 7-Tage-Vorhersage", weather_days == 7, weather_days)
+        hourly_n = page.locator(".hour-item").count()
+        add("Länderseite: Stundenverlauf (12–24 Einträge)", 12 <= hourly_n <= 24, hourly_n)
+        has_air = page.locator(".weather-air").count() == 1
+        add("Länderseite: Luftqualität (AQI/UV/PM2,5)", has_air and "uv" in page.inner_text(".weather-air").lower(), page.inner_text(".weather-air").replace("\n", " | ")[:80] if has_air else "-")
+        cities_n = page.locator(".c-cities .city-item").count()
+        add("Länderseite: Städte-Karte (10 Städte)", cities_n == 10, cities_n)
+        page.locator(".c-cities .city-weather-btn").first.click()
+        page.wait_for_selector(".c-cities .city-weather", timeout=20000)
+        add("Länderseite: Stadt-Wetter inline", "°C" in page.inner_text(".c-cities .city-weather"), page.inner_text(".c-cities .city-weather").replace("\n", " ")[:70])
+        add("Länderseite: Export (JSON/CSV) + RSS-Link", page.locator(".export-row button").count() == 2 and page.locator(".export-row a[href*='/feed/AU.xml']").count() == 1)
+        add("Länderseite: Aktionen (Merken/Teilen/Vergleich)", page.locator(".country-actions .btn-ghost").count() == 3)
+        fav_btn = page.locator(".country-actions .btn-ghost").nth(0)
+        fav_btn.click()
+        page.wait_for_timeout(250)
+        add("Favorit merken (aria-pressed)", fav_btn.get_attribute("aria-pressed") == "true", fav_btn.inner_text())
+        page.locator(".country-actions .btn-ghost").nth(1).click()
+        page.wait_for_timeout(450)
+        add("Teilen-Button gibt Rückmeldung", "kopiert" in page.inner_text(".country-actions").lower() or "link" in page.inner_text(".country-actions").lower(), page.inner_text(".country-actions").replace("\n", " | ")[:70])
+        fav_btn.click()
+        page.wait_for_timeout(200)
+        add("Favorit wieder entfernt", fav_btn.get_attribute("aria-pressed") == "false")
         news_n = page.locator(".c-news .news-item").count()
         add("Länderseite: Nachrichten", news_n >= 5, news_n)
         add("Länderseite: Wetter", page.locator(".weather-temp").count() == 1, page.locator(".weather-temp").count())
@@ -341,6 +422,50 @@ def main() -> int:
         add("Länderwechsel: Ziel-Land erscheint", "Brasilien" in lp.inner_text(".country-title"), lp.inner_text(".country-title"))
         lctx.close()
 
+        # Vergleichsseite + Städte-Seite
+        page.goto(f"{base}/{args.lang}/compare/DE-FR", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector(".compare-row", timeout=30000)
+        page.wait_for_timeout(600)
+        cmp_rows = page.locator(".compare-row").count()
+        cmp_heads = page.inner_text(".compare-heads")
+        add("Vergleich: DE vs. FR (≥ 20 Zeilen)", cmp_rows >= 20 and "Deutschland" in cmp_heads and "Frankreich" in cmp_heads, f"rows={cmp_rows}")
+        add("Vergleich: Titel gesetzt", "Deutschland vs. Frankreich" in page.title(), page.title())
+        cmp_ov = page.evaluate(OVERFLOW_JS)
+        add("1440px Vergleichsseite overflow", cmp_ov["scrollW"] <= cmp_ov["innerW"] + 1 and not cmp_ov["bad"], cmp_ov)
+
+        page.goto(f"{base}/{args.lang}/cities", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector(".city-result", timeout=20000)
+        page.wait_for_timeout(500)
+        top_cities = page.locator(".city-result").count()
+        add("Städte-Seite: Top-Liste (24)", top_cities == 24, top_cities)
+        page.fill(".city-search .search-input", "Москва")
+        page.wait_for_function("() => document.querySelector('.city-result-name')?.innerText === 'Moscow'", timeout=15000)
+        city_txt = page.inner_text(".city-results")
+        add("Städte-Suche (kyrillisch) findet Moscow", "Moscow" in city_txt and "Russland" in city_txt, city_txt.replace("\n", " | ")[:80])
+        page.locator(".city-result .city-weather-btn").first.click()
+        page.wait_for_selector(".city-result .city-weather", timeout=20000)
+        add("Städte-Seite: Wetter inline", "°C" in page.inner_text(".city-result .city-weather"))
+        cities_ov = page.evaluate(OVERFLOW_JS)
+        add("1440px Städte-Seite overflow", cities_ov["scrollW"] <= cities_ov["innerW"] + 1 and not cities_ov["bad"], cities_ov)
+
+        # Russische Oberfläche
+        ru_errors: list[str] = []
+        rp = browser.new_context(viewport={"width": 1280, "height": 900}, locale="ru-RU").new_page()
+        rp.on("console", lambda m: ru_errors.append(m.text[:160]) if m.type == "error" else None)
+        rp.on("pageerror", lambda e: ru_errors.append(f"pageerror: {str(e)[:160]}"))
+        rp.goto(f"{base}/ru/country/AU", wait_until="domcontentloaded", timeout=30000)
+        rp.wait_for_selector(".country-title", timeout=30000)
+        rp.wait_for_timeout(800)
+        ru_body = rp.inner_text("body").lower()
+        add("RU: Länderseite Австралия + russische Labels", "австралия" in ru_body and "столица" in ru_body and "экономика" in ru_body)
+        add("RU: 7-Tage-Wetter + Städte", rp.locator(".weather-days li").count() == 7 and rp.locator(".c-cities .city-item").count() == 10)
+        rp.goto(f"{base}/ru/", wait_until="domcontentloaded", timeout=30000)
+        rp.wait_for_selector(".hero-title", timeout=15000)
+        rp.wait_for_timeout(800)
+        add("RU: Startseite + Navigation", "мир как карта." in rp.inner_text("h1").lower() and "сравнение" in rp.inner_text(".main-nav").lower(), rp.inner_text("h1"))
+        add("RU: keine Konsolenfehler", not ru_errors, ru_errors[:3])
+        rp.context.close()
+
         # 404
         page.goto(f"{base}/{args.lang}/country/XX", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_selector(".state-box-lg", timeout=15000)
@@ -360,12 +485,20 @@ def main() -> int:
             check_viewport(page, str(w), f"{base}/{args.lang}/", wait_selector=".hero-title")
         check_viewport(page, "768", f"{base}/{args.lang}/", wait_selector=".hero-title")
         check_viewport(page, "768", f"{base}/{args.lang}/country/AU", wait_selector=".country-title")
+        check_viewport(page, "768", f"{base}/{args.lang}/compare/DE-FR", wait_selector=".compare-row")
         for w in (320, 360, 375, 390, 414, 430):
             check_viewport(page, str(w), f"{base}/{args.lang}/", is_mobile=True, touch=True, dsf=3, wait_selector=".hero-title")
         for w in (320, 390, 430):
             check_viewport(page, str(w), f"{base}/{args.lang}/country/AU", is_mobile=True, touch=True, dsf=3, wait_selector=".country-title")
+        for w in (390, 430):
+            check_viewport(page, str(w), f"{base}/{args.lang}/compare/DE-FR", is_mobile=True, touch=True, dsf=3, wait_selector=".compare-row")
+            check_viewport(page, str(w), f"{base}/{args.lang}/cities", is_mobile=True, touch=True, dsf=3, wait_selector=".city-result")
+            check_viewport(page, str(w), f"{base}/ru/", is_mobile=True, touch=True, dsf=3, wait_selector=".hero-title")
+            check_viewport(page, str(w), f"{base}/ru/country/AU", is_mobile=True, touch=True, dsf=3, wait_selector=".country-title")
         for w in (1024, 1440, 1920):
             check_viewport(page, str(w), f"{base}/{args.lang}/country/AU", wait_selector=".country-title")
+        check_viewport(page, "1440", f"{base}/{args.lang}/compare/DE-FR", wait_selector=".compare-row")
+        check_viewport(page, "1440", f"{base}/{args.lang}/cities", wait_selector=".city-result")
 
         # Mobile Screenshots
         if shots:
@@ -415,6 +548,29 @@ def main() -> int:
             }""")
             api_cached = [r for r in cache_info["requests"] if r["url"].startswith("/api/country/AU")]
             add("Cache enthält API-Antwort (nur GET, kein Auth)", bool(api_cached) and all(r["method"] == "GET" and not r["auth"] for r in api_cached), len(api_cached))
+
+            # Favorit auf der Länderseite setzen → Startseite zeigt Favoriten + Offline-Speichern
+            op.locator(".country-actions .btn-ghost").first.click()
+            op.wait_for_timeout(250)
+            op.goto(f"{base}/{args.lang}/", wait_until="domcontentloaded", timeout=30000)
+            op.wait_for_selector(".fav-section", timeout=15000)
+            op.wait_for_timeout(600)
+            add("Favoriten: Chip auf Startseite", "Australien" in op.inner_text(".fav-section"), op.inner_text(".fav-section").replace("\n", " | ")[:70])
+            if op.evaluate("() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)"):
+                op.locator(".fav-offline-btn").click()
+                try:
+                    op.wait_for_function("() => { const el = document.querySelector('.fav-msg'); return el && el.innerText.includes('gespeichert'); }", timeout=25000)
+                    ok_off = "1 Länder offline gespeichert" in op.inner_text(".fav-msg")
+                except Exception:
+                    ok_off = False
+                add("Favoriten offline speichern (Secure Context)", ok_off, op.inner_text(".fav-section")[-80:].replace("\n", " | "))
+            else:
+                add("Favoriten offline speichern (Secure Context)", False, "kein SW-Controller")
+
+            # Vor dem Offline-Test wieder auf die Länderseite (dort startet der Reload-Test)
+            op.goto(f"{base}/{args.lang}/country/AU", wait_until="domcontentloaded", timeout=30000)
+            op.wait_for_selector(".country-title", timeout=20000)
+            op.wait_for_timeout(900)
 
             if args.offline or True:
                 octx.set_offline(True)

@@ -21,14 +21,15 @@ export default function Header() {
   const navigate = useNavigate();
   const path = location.pathname;
   const base = `/${lang}`;
-  const isWorld = path === base || path === `${base}/` || path.startsWith(`${base}/country/`) || path.startsWith(base + '/');
+  const isWorld = path === base || path === `${base}/` || path.startsWith(`${base}/country/`);
+  const isCities = path.startsWith(`${base}/cities`);
+  const isCompare = path.startsWith(`${base}/compare`);
   const isSources = path === `${base}/sources`;
   const isAbout = path === `${base}/about`;
-  const isWorldOnly = !isSources && !isAbout && isWorld;
 
   function switchTo(other) {
     if (other === lang) return;
-    const rest = path.replace(/^\/(de|en)(?=\/|$)/, '');
+    const rest = path.replace(/^\/(de|en|ru)(?=\/|$)/, '');
     navigate(`/${other}${rest || '/'}${location.search || ''}${location.hash || ''}`);
   }
 
@@ -43,10 +44,24 @@ export default function Header() {
         <nav className="main-nav" aria-label="Navigation">
           <Link
             to={`${base}/`}
-            className={`nav-link${isWorldOnly ? ' is-active' : ''}`}
-            aria-current={isWorldOnly ? 'page' : undefined}
+            className={`nav-link${isWorld ? ' is-active' : ''}`}
+            aria-current={isWorld ? 'page' : undefined}
           >
             {t(lang, 'nav_world')}
+          </Link>
+          <Link
+            to={`${base}/cities`}
+            className={`nav-link${isCities ? ' is-active' : ''}`}
+            aria-current={isCities ? 'page' : undefined}
+          >
+            {t(lang, 'nav_cities')}
+          </Link>
+          <Link
+            to={`${base}/compare`}
+            className={`nav-link${isCompare ? ' is-active' : ''}`}
+            aria-current={isCompare ? 'page' : undefined}
+          >
+            {t(lang, 'nav_compare')}
           </Link>
           <Link
             to={`${base}/sources`}
@@ -67,24 +82,18 @@ export default function Header() {
         <div className="header-tools">
           <InstallButton />
           <div className="lang-toggle" role="group" aria-label={t(lang, 'switch_lang')}>
-            <button
-              type="button"
-              className={lang === 'de' ? 'is-active' : ''}
-              aria-pressed={lang === 'de'}
-              title={t(lang, 'lang_de')}
-              onClick={() => switchTo('de')}
-            >
-              DE
-            </button>
-            <button
-              type="button"
-              className={lang === 'en' ? 'is-active' : ''}
-              aria-pressed={lang === 'en'}
-              title={t(lang, 'lang_en')}
-              onClick={() => switchTo('en')}
-            >
-              EN
-            </button>
+            {['de', 'en', 'ru'].map((code) => (
+              <button
+                key={code}
+                type="button"
+                className={lang === code ? 'is-active' : ''}
+                aria-pressed={lang === code}
+                title={t(lang, `lang_${code}`)}
+                onClick={() => switchTo(code)}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
           </div>
         </div>
       </div>

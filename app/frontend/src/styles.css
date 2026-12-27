@@ -1252,7 +1252,11 @@ main {
 }
 
 .c-news {
-  grid-column: span 12;
+  grid-column: span 8;
+}
+
+.c-cities {
+  grid-column: span 4;
 }
 
 .c-sources {
@@ -1262,7 +1266,9 @@ main {
 @media (max-width: 1080px) {
   .c-facts,
   .c-economy,
-  .c-quakes {
+  .c-quakes,
+  .c-cities,
+  .c-news {
     grid-column: 1 / -1;
   }
 
@@ -2047,6 +2053,920 @@ main {
   .footer-credit {
     flex-basis: 100%;
     margin-left: 0;
+  }
+}
+
+/* ── Karten-Steuerung, Layer, Legende ───────────────────────────────────── */
+
+.map-controls {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  right: max(var(--pad), calc((100% - var(--wrap)) / 2 + var(--pad)));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: min(340px, calc(100% - 2 * var(--pad)));
+  padding: 8px 10px;
+  background: rgba(8, 11, 11, 0.9);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.map-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.map-mode select {
+  min-height: 36px;
+  max-width: 62%;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(12, 16, 15, 0.92);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.map-mode select:focus-visible,
+.chart-select:focus-visible,
+.compare-select select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.map-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.map-layers button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.map-layers button:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.map-layers button.is-active {
+  background: rgba(255, 154, 60, 0.16);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.map-layer-hint {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  color: var(--faint);
+}
+
+@media (max-width: 900px) {
+  .map-controls {
+    position: static;
+    width: auto;
+    margin: 10px var(--pad) 0;
+    background: var(--panel);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.wm-night {
+  fill: rgba(4, 8, 18, 0.5);
+  stroke: none;
+  pointer-events: none;
+}
+
+.wm-night-layer {
+  pointer-events: none;
+}
+
+.wm-sun-glow {
+  fill: rgba(255, 209, 102, 0.18);
+}
+
+.wm-sun-core {
+  fill: #ffd166;
+}
+
+.wm-quake-hit {
+  fill: transparent;
+}
+
+.wm-quake {
+  cursor: pointer;
+}
+
+.wm-quake-core {
+  fill: #ff8f4d;
+  fill-opacity: 0.75;
+  stroke: #ffe6cf;
+  stroke-width: 0.8;
+  transition: fill 0.15s ease;
+}
+
+.wm-quake.is-strong .wm-quake-core {
+  fill: #ff5f45;
+  animation: wm-quake-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes wm-quake-pulse {
+  50% {
+    fill-opacity: 0.4;
+  }
+}
+
+@media (hover: hover) {
+  .wm-quake:hover .wm-quake-core {
+    fill: #ffd166;
+  }
+}
+
+.wm-tooltip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.wm-tooltip-name {
+  white-space: nowrap;
+}
+
+.wm-tooltip-extra {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wm-legend {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 240px;
+  padding: 8px 10px;
+  background: rgba(8, 11, 11, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.wm-legend-title {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wm-legend-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wm-legend-bar {
+  flex: 1 1 80px;
+  height: 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.wm-legend-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.wm-legend-nodata {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.wm-legend-nodata i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #5b7061;
+}
+
+@media (max-width: 900px) {
+  .wm-legend {
+    top: 8px;
+    bottom: auto;
+    left: 8px;
+    max-width: 190px;
+    padding: 6px 8px;
+  }
+}
+
+/* ── Buttons (Ghost) ────────────────────────────────────────────────────── */
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(7, 10, 10, 0.45);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.btn-ghost.is-active {
+  background: rgba(255, 154, 60, 0.16);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.btn-ghost:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.country-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ── Favoriten & zuletzt besucht ────────────────────────────────────────── */
+
+.fav-section {
+  padding-top: 18px;
+  padding-bottom: 2px;
+}
+
+.fav-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.fav-title {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.fav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(7, 10, 10, 0.4);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.fav-chip:hover {
+  border-color: var(--accent);
+}
+
+.fav-flag {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.fav-recent {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fav-recent-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.fav-msg {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ── Wirtschaft: weitere Indikatoren + Chart-Auswahl ────────────────────── */
+
+.ind-more {
+  margin-top: 12px;
+}
+
+.ind-more summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ind-more summary:hover {
+  color: var(--accent-strong);
+}
+
+.ind-more[open] summary {
+  margin-bottom: 8px;
+}
+
+.chart-select-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-select-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.chart-select {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(12, 16, 15, 0.92);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 12.5px;
+}
+
+/* ── Wetter: Luftqualität, Stundenverlauf, 7 Tage ───────────────────────── */
+
+.weather-air {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.weather-air > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(7, 10, 10, 0.35);
+}
+
+.weather-air dt {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+.weather-air dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.weather-air-missing {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.aqi-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b1410;
+  background: #8fd3a8;
+}
+
+.aqi-badge.aqi-good {
+  background: #8fd3a8;
+}
+
+.aqi-badge.aqi-fair {
+  background: #d6d58a;
+}
+
+.aqi-badge.aqi-moderate {
+  background: #f0c36a;
+}
+
+.aqi-badge.aqi-poor {
+  background: #ef9c5b;
+}
+
+.aqi-badge.aqi-very_poor {
+  background: #e8735f;
+  color: #1a0c08;
+}
+
+.aqi-badge.aqi-extremely_poor {
+  background: #c95a8f;
+  color: #1a0c14;
+}
+
+.weather-mini-title {
+  display: block;
+  margin: 14px 0 4px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.weather-hourly {
+  margin-top: 2px;
+}
+
+.hourly-scroll {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.hour-item {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 46px;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(7, 10, 10, 0.3);
+}
+
+.hour-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.hour-temp {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.hour-precip {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--blue);
+}
+
+.weather-days-wrap {
+  margin-top: 2px;
+}
+
+.wd-precip {
+  min-width: 34px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--blue);
+}
+
+/* ── Städte ─────────────────────────────────────────────────────────────── */
+
+.city-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.city-item {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+.city-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.city-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.city-name {
+  flex: 1 1 110px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.city-pop {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.city-weather-btn {
+  min-height: 40px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(7, 10, 10, 0.45);
+  color: var(--accent-strong);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.city-weather-btn:hover {
+  border-color: var(--accent);
+  background: rgba(255, 154, 60, 0.12);
+}
+
+.city-weather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(7, 10, 10, 0.45);
+  font-size: 12.5px;
+}
+
+.city-weather-msg {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.city-weather-temp {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.city-weather-desc {
+  color: var(--text);
+}
+
+.city-weather-range {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.city-weather-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.city-search {
+  max-width: 620px;
+  margin-bottom: 18px;
+}
+
+.cities-subtitle {
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.city-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.city-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.city-result-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.city-result-flag {
+  flex: 0 0 auto;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.city-result-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.city-result-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.city-result-country {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.city-result-pop {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ── Ländervergleich ────────────────────────────────────────────────────── */
+
+.compare-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 14px;
+  margin-bottom: 18px;
+  padding: 14px;
+}
+
+.compare-select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.compare-select span {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.compare-select select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(12, 16, 15, 0.92);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+}
+
+.compare-swap {
+  flex: 0 0 auto;
+}
+
+.compare-heads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.compare-country {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.compare-flag {
+  flex: 0 0 auto;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.compare-country-text {
+  min-width: 0;
+}
+
+.compare-country-name {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.compare-country-name a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.compare-country-name a:hover {
+  color: var(--accent-strong);
+}
+
+.compare-official {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.compare-sub {
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.compare-section {
+  margin-bottom: 14px;
+}
+
+.compare-rows {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 14px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.compare-row:first-child {
+  border-top: 0;
+}
+
+.compare-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+.compare-val {
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .map-mode select,
+  .chart-select,
+  .compare-select select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .compare-heads {
+    grid-template-columns: 1fr;
+  }
+
+  .compare-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 10px;
+    padding: 9px 0;
+  }
+
+  .compare-label {
+    grid-column: 1 / -1;
+  }
+
+  .compare-val {
+    font-size: 13.5px;
   }
 }
 

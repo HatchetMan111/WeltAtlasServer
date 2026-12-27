@@ -1,53 +1,95 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../appContext.js';
 import { useApi } from '../api.js';
 import { t, WIKI_LANG_NAME } from '../i18n.js';
 import {
+  aqiLevelKey,
+  currencyName,
   fmtArea,
   fmtCompact,
   fmtDateMedium,
   fmtDateShort,
   fmtDateTime,
   fmtNumber,
-  fmtPct,
   fmtPlaceTime,
   fmtRate,
   fmtRelative,
   fmtTemp,
-  fmtUsd,
-  fmtUsdCompact,
+  fmtUnit,
   fmtWeekday,
+  languageName,
 } from '../format.js';
+import { pushRecent, useFavorites } from '../favorites.js';
+import { countryCsv, countryJson, downloadFile } from '../exporters.js';
 import WorldMap from '../components/WorldMap.jsx';
 import Sparkline from '../components/Sparkline.jsx';
 import WeatherIcon from '../components/WeatherIcon.jsx';
 import ModuleCard from '../components/ModuleCard.jsx';
 import QuakeList from '../components/QuakeList.jsx';
 import CountrySearch from '../components/CountrySearch.jsx';
+import CityList from '../components/CityList.jsx';
 import { ErrorBox, ListSkeleton, PageLoading } from '../components/Feedback.jsx';
+
+const INDICATOR_KEYS = [
+  'gdp',
+  'gdp_growth',
+  'gdp_per_capita',
+  'inflation',
+  'unemployment',
+  'population',
+  'life_expectancy',
+  'co2_per_capita',
+  'internet_users',
+  'research_rd',
+  'current_account',
+  'exports',
+];
+const PRIMARY_KEYS = ['gdp', 'gdp_growth', 'gdp_per_capita', 'inflation', 'unemployment', 'population'];
 
 function indicatorText(lang, key, ind) {
   const v = ind?.latest?.value;
   if (v == null) return null;
-  switch (key) {
-    case 'gdp':
-      return fmtUsdCompact(lang, v);
-    case 'gdp_growth':
-      return fmtPct(lang, v, true);
-    case 'gdp_per_capita':
-      return fmtUsd(lang, v);
-    case 'inflation':
-    case 'unemployment':
-      return fmtPct(lang, v);
-    case 'population':
-      return fmtCompact(lang, v);
-    default:
-      return fmtNumber(lang, v);
-  }
+  return fmtUnit(lang, ind.unit, v);
 }
 
-const INDICATOR_KEYS = ['gdp', 'gdp_growth', 'gdp_per_capita', 'inflation', 'unemployment', 'population'];
+function IndicatorGrid({ keys, indicators, lang }) {
+  return (
+    <div className="ind-grid">
+      {keys.map((key) => {
+        const ind = indicators[key];
+        const signed = ind.unit === 'pct_signed';
+        return (
+          <div className="ind" key={key}>
+            <span className="ind-label">{ind.label}</span>
+            <span className={`ind-value${signed ? (ind.latest.value >= 0 ? ' is-up' : ' is-down') : ''}`}>
+              {indicatorText(lang, key, ind)}
+            </span>
+            <span className="ind-sub">{ind.latest.year}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function legacyCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
 
 export default function CountryPage() {
   const { code } = useParams();
@@ -82,7 +124,12 @@ export default function CountryPage() {
             <div className="state-box state-box-lg" role="alert">
               <h1>{t(lang, 'country_not_found')}</h1>
               <p>
-                <code>{up}</code> {lang === 'de' ? 'ist kein bekanntes Länderkürzel.' : 'is not a known country code.'}
+                <code>{up}</code>{' '}
+                {lang === 'de'
+                  ? 'ist kein bekanntes Länderkürzel.'
+                  : lang === 'ru'
+                    ? '— неизвестный код страны.'
+                    : 'is not a known country code.'}
               </p>
               <Link className="btn-retry" to={`/${lang}/`}>
                 {t(lang, 'to_home')}
@@ -94,7 +141,17 @@ export default function CountryPage() {
         </div>
       )}
 
-      {data && <CountryView data={data} lang={lang} up={up} fromCache={fromCache} goCountry={goCountry} countryIds={countryIds} countries={countries} />}
+      {data && (
+        <CountryView
+          data={data}
+          lang={lang}
+          up={up}
+          fromCache={fromCache}
+          goCountry={goCountry}
+          countryIds={countryIds}
+          countries={countries}
+        />
+      )}
     </div>
   );
 }
@@ -107,16 +164,71 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
   const q = data.quakes || {};
   const news = data.news || {};
   const fx = eco.fx || {};
+  const [favIds, toggleFav] = useFavorites();
+  const [shareMsg, setShareMsg] = useState('');
+  const [chartKey, setChartKey] = useState('gdp');
 
+  useEffect(() => {
+    pushRecent(c.id);
+  }, [c.id]);
+
+  const isFav = favIds.includes(c.id);
   const popValue = c.population_live?.value ?? c.population;
   const tz = c.timezones || [];
   const tzHead = tz.slice(0, 3).join(', ');
   const tzRest = tz.slice(3);
   const indicators = eco.indicators || {};
-  const availableIndicators = INDICATOR_KEYS.filter((k) => indicators[k]?.latest);
-  const gdp = indicators.gdp;
-  const chartPoints = gdp?.points?.length >= 2 ? gdp.points : null;
+  const primaryList = INDICATOR_KEYS.filter(
+    (k) => indicators[k]?.latest && (indicators[k].primary ?? PRIMARY_KEYS.includes(k))
+  );
+  const secondaryList = INDICATOR_KEYS.filter(
+    (k) => indicators[k]?.latest && !(indicators[k].primary ?? PRIMARY_KEYS.includes(k))
+  );
+  const chartKeys = INDICATOR_KEYS.filter((k) => indicators[k]?.points?.length >= 2);
+  const activeChart = chartKeys.includes(chartKey) ? chartKey : chartKeys.includes('gdp') ? 'gdp' : chartKeys[0];
+  const chartInd = activeChart ? indicators[activeChart] : null;
+  const chartPoints = chartInd?.points?.length >= 2 ? chartInd.points : null;
   const fxRates = fx.status === 'ok' && fx.rates ? Object.entries(fx.rates) : [];
+  const air = w.air || null;
+  const aqiKey = air?.european_aqi != null ? aqiLevelKey(air.european_aqi) : '';
+
+  async function share() {
+    const url = window.location.href;
+    const title = `${c.name} – WeltAtlas`;
+    // 1) Natives Teilen (Handy), 2) Clipboard-API (Secure Context), 3) execCommand-Fallback (LAN-HTTP).
+    if (typeof navigator.share === 'function') {
+      try {
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ title, url })) {
+          await navigator.share({ title, url });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    let ok = false;
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) ok = legacyCopy(url);
+    if (ok) {
+      setShareMsg(t(lang, 'country_share_copied'));
+      setTimeout(() => setShareMsg(''), 2200);
+    }
+  }
+
+  function exportJson() {
+    downloadFile(`weltatlas-${c.id}-${lang}.json`, countryJson(data), 'application/json;charset=utf-8');
+  }
+
+  function exportCsv() {
+    downloadFile(`weltatlas-${c.id}-${lang}.csv`, countryCsv(data, lang), 'text/csv;charset=utf-8');
+  }
 
   return (
     <>
@@ -151,6 +263,22 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
                 <span className="chip-v">{c.currency.code}</span>
               </span>
             ) : null}
+          </div>
+          <div className="country-actions">
+            <button
+              type="button"
+              className={`btn-ghost${isFav ? ' is-active' : ''}`}
+              aria-pressed={isFav}
+              onClick={() => toggleFav(c.id)}
+            >
+              <span aria-hidden="true">{isFav ? '★' : '☆'}</span> {isFav ? t(lang, 'fav_remove') : t(lang, 'fav_add')}
+            </button>
+            <button type="button" className="btn-ghost" onClick={share}>
+              <span aria-hidden="true">⇗</span> {shareMsg || t(lang, 'country_share')}
+            </button>
+            <Link className="btn-ghost" to={`/${lang}/compare/${c.id}`}>
+              <span aria-hidden="true">⇄</span> {t(lang, 'country_compare')}
+            </Link>
           </div>
         </div>
 
@@ -210,13 +338,13 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
               <dt>{t(lang, 'country_fact_currency')}</dt>
               <dd>
                 {c.currencies?.length
-                  ? c.currencies.map((cur) => `${cur.name} (${cur.code})`).join(' · ')
+                  ? c.currencies.map((cur) => `${currencyName(lang, cur)} (${cur.code})`).join(' · ')
                   : '–'}
               </dd>
             </div>
             <div className="fact">
               <dt>{t(lang, 'country_fact_languages')}</dt>
-              <dd>{c.languages?.length ? c.languages.map((l) => l.name).join(', ') : '–'}</dd>
+              <dd>{c.languages?.length ? c.languages.map((l) => languageName(lang, l)).join(', ') : '–'}</dd>
             </div>
             <div className="fact">
               <dt>{t(lang, 'country_fact_timezones')}</dt>
@@ -280,32 +408,41 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
         >
           {eco.status !== 'error' && (
             <>
-              {availableIndicators.length ? (
-                <div className="ind-grid">
-                  {availableIndicators.map((key) => {
-                    const ind = indicators[key];
-                    const text = indicatorText(lang, key, ind);
-                    return (
-                      <div className="ind" key={key}>
-                        <span className="ind-label">{ind.label}</span>
-                        <span className={`ind-value${key === 'gdp_growth' ? (ind.latest.value >= 0 ? ' is-up' : ' is-down') : ''}`}>
-                          {text}
-                        </span>
-                        <span className="ind-sub">{ind.latest.year}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+              {primaryList.length ? (
+                <IndicatorGrid keys={primaryList} indicators={indicators} lang={lang} />
               ) : (
                 <p className="empty">{t(lang, 'economy_no_data')}</p>
               )}
 
-              {chartPoints && (
+              {secondaryList.length > 0 && (
+                <details className="ind-more">
+                  <summary>
+                    {t(lang, 'economy_more')} ({secondaryList.length})
+                  </summary>
+                  <IndicatorGrid keys={secondaryList} indicators={indicators} lang={lang} />
+                </details>
+              )}
+
+              {chartPoints && chartInd && (
                 <div className="chart-block">
                   <div className="chart-head">
-                    <span className="chart-title">{t(lang, 'economy_chart_title')}</span>
+                    <label className="chart-select-wrap">
+                      <span className="chart-select-label">{t(lang, 'economy_chart_select')}</span>
+                      <select
+                        className="chart-select"
+                        value={activeChart}
+                        onChange={(event) => setChartKey(event.target.value)}
+                      >
+                        {chartKeys.map((k) => (
+                          <option key={k} value={k}>
+                            {indicators[k].short || indicators[k].label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <span className="chart-note">
-                      {t(lang, 'economy_chart_note', {
+                      {t(lang, 'economy_chart_note_generic', {
+                        label: chartInd.label,
                         from: chartPoints[0].year,
                         to: chartPoints[chartPoints.length - 1].year,
                       })}
@@ -314,8 +451,8 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
                   <Sparkline
                     points={chartPoints}
                     lang={lang}
-                    format={(v) => fmtCompact(lang, v, 1)}
-                    label={`${t(lang, 'economy_chart_title')}: ${fmtUsdCompact(lang, gdp.latest.value)}`}
+                    format={(v) => fmtUnit(lang, chartInd.unit, v, true)}
+                    label={`${chartInd.label}: ${fmtUnit(lang, chartInd.unit, chartInd.latest.value)}`}
                   />
                 </div>
               )}
@@ -387,25 +524,82 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
                 </div>
                 <div>
                   <dt>{t(lang, 'weather_wind')}</dt>
-                  <dd>{w.current.wind != null ? `${fmtNumber(lang, w.current.wind, { maximumFractionDigits: 1 })} km/h` : '–'}</dd>
+                  <dd>
+                    {w.current.wind != null
+                      ? `${fmtNumber(lang, w.current.wind, { maximumFractionDigits: 1 })} km/h`
+                      : '–'}
+                  </dd>
                 </div>
               </dl>
-              {w.daily?.length ? (
-                <ul className="weather-days">
-                  {w.daily.map((day, i) => (
-                    <li key={day.date}>
-                      <span className="wd-day">
-                        {fmtWeekday(lang, day.date, i, t(lang, 'weather_today'), t(lang, 'weather_tomorrow'))}
-                      </span>
-                      <WeatherIcon code={day.code} isDay size={28} />
-                      <span className="wd-temps">
-                        <strong>{fmtTemp(lang, day.tmax)}</strong>
-                        <span>{fmtTemp(lang, day.tmin)}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+
+              {air?.european_aqi != null ? (
+                <dl className="weather-air">
+                  <div>
+                    <dt>{t(lang, 'weather_air')}</dt>
+                    <dd>
+                      <span className={`aqi-badge aqi-${aqiKey.replace('aqi_', '')}`}>
+                        {fmtNumber(lang, air.european_aqi, { maximumFractionDigits: 0 })}
+                      </span>{' '}
+                      {aqiKey ? t(lang, aqiKey) : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t(lang, 'weather_pm25')}</dt>
+                    <dd>
+                      {air.pm2_5 != null
+                        ? `${fmtNumber(lang, air.pm2_5, { maximumFractionDigits: 1 })} µg/m³`
+                        : '–'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t(lang, 'weather_uv')}</dt>
+                    <dd>{air.uv_index != null ? fmtNumber(lang, air.uv_index, { maximumFractionDigits: 1 }) : '–'}</dd>
+                  </div>
+                </dl>
+              ) : air ? (
+                <p className="weather-air-missing">{t(lang, 'weather_air_unavailable')}</p>
               ) : null}
+
+              {w.hourly?.length ? (
+                <div className="weather-hourly">
+                  <span className="weather-mini-title">{t(lang, 'weather_hourly')}</span>
+                  <div className="hourly-scroll">
+                    {w.hourly.map((h) => {
+                      const hour = Number(String(h.time).slice(11, 13));
+                      return (
+                        <div className="hour-item" key={h.time}>
+                          <span className="hour-time">{String(h.time).slice(11, 16)}</span>
+                          <WeatherIcon code={h.code} isDay={hour >= 6 && hour < 20} size={24} />
+                          <span className="hour-temp">{fmtTemp(lang, h.temp)}</span>
+                          {h.precip != null && <span className="hour-precip">{h.precip} %</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {w.daily?.length ? (
+                <div className="weather-days-wrap">
+                  <span className="weather-mini-title">{t(lang, 'weather_days_title')}</span>
+                  <ul className="weather-days">
+                    {w.daily.map((day, i) => (
+                      <li key={day.date}>
+                        <span className="wd-day">
+                          {fmtWeekday(lang, day.date, i, t(lang, 'weather_today'), t(lang, 'weather_tomorrow'))}
+                        </span>
+                        <WeatherIcon code={day.code} isDay size={26} />
+                        {day.precip != null && <span className="wd-precip">{day.precip} %</span>}
+                        <span className="wd-temps">
+                          <strong>{fmtTemp(lang, day.tmax)}</strong>
+                          <span>{fmtTemp(lang, day.tmin)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               <div className="card-foot">
                 <span>{t(lang, 'home_source', { source: 'Open-Meteo' })}</span>
               </div>
@@ -478,6 +672,20 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
         </ModuleCard>
 
         <ModuleCard
+          className="c-cities"
+          title={t(lang, 'cities_title')}
+          note={t(lang, 'cities_note', { n: data.cities?.count ?? 0 })}
+        >
+          <CityList cities={data.cities?.items} lang={lang} />
+          <div className="card-foot">
+            <span>{t(lang, 'home_source', { source: 'GeoNames' })}</span>
+            <Link to={`/${lang}/cities`} className="text-link">
+              {t(lang, 'cities_page_title')} →
+            </Link>
+          </div>
+        </ModuleCard>
+
+        <ModuleCard
           className="c-news"
           title={t(lang, 'news_title')}
           note={
@@ -538,6 +746,18 @@ function CountryView({ data, lang, up, fromCache, goCountry, countryIds, countri
             <Link className="source-chip source-chip-more" to={`/${lang}/sources`}>
               {t(lang, 'sources_link')} →
             </Link>
+          </div>
+          <div className="export-row">
+            <span className="fx-label">{t(lang, 'country_export')}</span>
+            <button type="button" className="btn-ghost" onClick={exportJson}>
+              JSON
+            </button>
+            <button type="button" className="btn-ghost" onClick={exportCsv}>
+              CSV
+            </button>
+            <a className="btn-ghost" href={`/feed/${c.id}.xml?lang=${lang}`} target="_blank" rel="noopener noreferrer">
+              {t(lang, 'country_feed')} ↗
+            </a>
           </div>
         </ModuleCard>
       </div>
