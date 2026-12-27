@@ -25,6 +25,7 @@ Hinweis zu Daten Dritter: Die App bezieht Live-Daten von World Bank Open Data
 (CC BY 4.0), Wikipedia (CC BY-SA 4.0), Open-Meteo (CC BY 4.0), USGS (Public
 Domain), Google News RSS (persönlicher Feed, Rechte bei den Herausgebern) und
 Frankfurter/EZB. Die gebündelten Länderdaten stammen aus dem
-REST-Countries-Projekt (Code MPL-2.0, Daten ODbL-1.0) bzw. mledoze/countries;
-die Weltkarte aus Natural Earth (Public Domain). Details und Links stehen in
-der App unter „Quellen“ sowie in app/backend/sources.py.
+REST-Countries-Projekt (Code MPL-2.0, Daten ODbL-1.0) bzw. mledoze/countries,
+die Städtedaten aus GeoNames (cities15000, CC BY 4.0), die Weltkarte aus
+Natural Earth (Public Domain). Details und Links stehen in der App unter
+„Quellen“ sowie in app/backend/sources.py.
